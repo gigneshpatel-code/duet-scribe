@@ -1,19 +1,32 @@
 import { DriveFileItem } from '../types';
-import { clearAccessToken, fetchWorkspaceApi, getAccessToken } from './googleAuth';
+import { clearAccessToken, fetchWorkspaceApi, getAccessToken, resolveClientId } from './googleAuth';
 
 let pickerLoaded = false;
 
-function ensurePickerLoaded(): Promise<void> {
+function waitForGapi(timeoutMs = 6000): Promise<NonNullable<Window['gapi']>> {
   return new Promise((resolve, reject) => {
-    if (pickerLoaded && window.google?.picker) {
-      resolve();
+    if (window.gapi) {
+      resolve(window.gapi);
       return;
     }
-    if (!window.gapi) {
-      reject(new Error('Google Picker script is not loaded yet. Please wait a moment and try again.'));
-      return;
-    }
-    window.gapi.load('picker', () => {
+    const start = Date.now();
+    const timer = window.setInterval(() => {
+      if (window.gapi) {
+        window.clearInterval(timer);
+        resolve(window.gapi);
+      } else if (Date.now() - start > timeoutMs) {
+        window.clearInterval(timer);
+        reject(new Error('Google Picker script did not finish loading. Refresh the page and try again.'));
+      }
+    }, 150);
+  });
+}
+
+async function ensurePickerLoaded(): Promise<void> {
+  if (pickerLoaded && window.google?.picker) return;
+  const gapi = await waitForGapi();
+  await new Promise<void>((resolve) => {
+    gapi.load('picker', () => {
       pickerLoaded = true;
       resolve();
     });
@@ -143,6 +156,12 @@ export async function openGoogleDrivePdfPicker(): Promise<DriveFileItem | null> 
     const apiKey = import.meta.env?.VITE_GOOGLE_API_KEY;
     if (apiKey && apiKey.trim()) {
       builder.setDeveloperKey(apiKey.trim());
+    }
+
+    const clientId = resolveClientId();
+    const projectNumber = clientId.split('-')[0];
+    if (projectNumber && /^\d+$/.test(projectNumber)) {
+      builder.setAppId(projectNumber);
     }
 
     builder.setCallback((data) => {

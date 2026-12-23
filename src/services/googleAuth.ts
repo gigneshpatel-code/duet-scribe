@@ -31,6 +31,7 @@ declare global {
           addView: (view: unknown) => unknown;
           setOAuthToken: (token: string) => unknown;
           setDeveloperKey: (key: string) => unknown;
+          setAppId: (appId: string) => unknown;
           setOrigin: (origin: string) => unknown;
           setTitle: (title: string) => unknown;
           setCallback: (
