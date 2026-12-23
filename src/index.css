@@ -1,0 +1,99 @@
+@import "tailwindcss";
+
+:root {
+  --bg-app: #F5F3EE;
+  --bg-surface: #FCFBF8;
+  --bg-elevated: #FFFFFF;
+  --bg-subtle: #EAE6DD;
+  --border-hairline: #DCD6CA;
+  --text-primary: #1A1917;
+  --text-secondary: #5E5950;
+  --text-muted: #888175;
+  --accent: #2C2A26;
+  --accent-warm: #9B642E;
+  --accent-contrast: #F9F8F5;
+  --shadow-soft: 0 6px 24px rgba(26, 25, 23, 0.08);
+  --shadow-book: 0 8px 20px rgba(26, 25, 23, 0.12), 0 1px 3px rgba(26, 25, 23, 0.08);
+}
+
+[data-theme="sepia"] {
+  --bg-app: #EFE5D1;
+  --bg-surface: #F6EEDD;
+  --bg-elevated: #FAF4E6;
+  --bg-subtle: #E3D6BC;
+  --border-hairline: #D2C2A4;
+  --text-primary: #2B2218;
+  --text-secondary: #62523E;
+  --text-muted: #8B7860;
+  --accent: #423220;
+  --accent-warm: #9E5E24;
+  --accent-contrast: #FBF6EC;
+  --shadow-soft: 0 6px 24px rgba(43, 34, 24, 0.1);
+  --shadow-book: 0 8px 20px rgba(43, 34, 24, 0.14), 0 1px 3px rgba(43, 34, 24, 0.08);
+}
+
+[data-theme="dark"] {
+  --bg-app: #151513;
+  --bg-surface: #1D1C1A;
+  --bg-elevated: #252420;
+  --bg-subtle: #2D2B27;
+  --border-hairline: #383530;
+  --text-primary: #EAE6DD;
+  --text-secondary: #ABA497;
+  --text-muted: #7C766C;
+  --accent: #EAE6DD;
+  --accent-warm: #D1975A;
+  --accent-contrast: #171614;
+  --shadow-soft: 0 10px 28px rgba(0, 0, 0, 0.36);
+  --shadow-book: 0 10px 24px rgba(0, 0, 0, 0.45), 0 1px 3px rgba(0, 0, 0, 0.3);
+}
+
+* {
+  box-sizing: border-box;
+  -webkit-tap-highlight-color: transparent;
+}
+
+html,
+body,
+#root {
+  height: 100%;
+  margin: 0;
+  padding: 0;
+  background-color: var(--bg-app);
+  color: var(--text-primary);
+  font-family: 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+  overscroll-behavior: none;
+}
+
+.font-serif-scribe {
+  font-family: 'Newsreader', Georgia, 'Times New Roman', serif;
+}
+
+.ink-canvas-active {
+  touch-action: none;
+  user-select: none;
+  -webkit-user-select: none;
+}
+
+.ink-canvas-pan {
+  touch-action: pan-x pan-y pinch-zoom;
+}
+
+/* Subtle paper texture for authentic e-ink surface feel */
+.paper-surface {
+  background-image: radial-gradient(rgba(128, 120, 108, 0.05) 0.5px, transparent 0.5px);
+  background-size: 16px 16px;
+}
+
+/* Custom slim scrollbar */
+::-webkit-scrollbar {
+  width: 6px;
+  height: 6px;
+}
+::-webkit-scrollbar-track {
+  background: transparent;
+}
+::-webkit-scrollbar-thumb {
+  background: var(--border-hairline);
+  border-radius: 9999px;
+}

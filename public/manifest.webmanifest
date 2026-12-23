@@ -1,0 +1,19 @@
+{
+  "name": "Duet Scribe",
+  "short_name": "Duet Scribe",
+  "description": "Digital paper notebooks, PDF book reader with stylus annotations, and Google Drive library for Chromebook Duet.",
+  "start_url": "./",
+  "scope": "./",
+  "display": "standalone",
+  "orientation": "any",
+  "background_color": "#F5F3EE",
+  "theme_color": "#F5F3EE",
+  "icons": [
+    {
+      "src": "./icon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "any maskable"
+    }
+  ]
+}

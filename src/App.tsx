@@ -1,0 +1,704 @@
+import React, { useEffect, useState } from 'react';
+import {
+  ActiveTab,
+  AppPreferences,
+  ConfirmDialogState,
+  DriveFileItem,
+  Notebook,
+  PdfBook,
+  ThemeMode,
+} from './types';
+import {
+  deleteBook,
+  deleteNotebook,
+  getAllBooks,
+  getAllNotebooks,
+  getBookBytes,
+  isSeeded,
+  loadPreferences,
+  markSeeded,
+  saveBookMeta,
+  saveBookWithBytes,
+  saveNotebook,
+  savePreferences,
+} from './services/localStore';
+import {
+  exportNotebookToPdf,
+  extractPdfMetadataAndCover,
+  generateStarterPdfBooks,
+} from './services/pdfUtils';
+import { uploadPdfToDrive } from './services/googleDrive';
+import { initGoogleAuth, setRuntimeClientId } from './services/googleAuth';
+import { LibraryView } from './components/LibraryView';
+import { PdfReaderView } from './components/PdfReaderView';
+import { NotebooksView } from './components/NotebooksView';
+import { DriveView } from './components/DriveView';
+import { ConfirmModal } from './components/ConfirmModal';
+import {
+  BookOpen,
+  Cloud,
+  Download,
+  Moon,
+  NotebookPen,
+  Sun,
+  Sunset,
+} from 'lucide-react';
+
+interface BeforeInstallPromptEvent extends Event {
+  prompt: () => Promise<void>;
+  userChoice: Promise<{ outcome: 'accepted' | 'dismissed' }>;
+}
+
+export function App() {
+  const [activeTab, setActiveTab] = useState<ActiveTab>('library');
+  const [books, setBooks] = useState<PdfBook[]>([]);
+  const [notebooks, setNotebooks] = useState<Notebook[]>([]);
+  const [loading, setLoading] = useState<boolean>(true);
+
+  const [activeBookId, setActiveBookId] = useState<string | null>(null);
+  const [activeBookBytes, setActiveBookBytes] = useState<ArrayBuffer | null>(null);
+  const [activeNotebookId, setActiveNotebookId] = useState<string | null>(null);
+
+  const [prefs, setPrefs] = useState<AppPreferences>({
+    theme: 'paper',
+    stylusOnly: false,
+    toolbarSide: 'right',
+  });
+
+  const [confirmDialog, setConfirmDialog] = useState<ConfirmDialogState | null>(null);
+  const [toast, setToast] = useState<string | null>(null);
+  const [installPrompt, setInstallPrompt] = useState<BeforeInstallPromptEvent | null>(null);
+
+  const showToast = (msg: string) => {
+    setToast(msg);
+  };
+
+  useEffect(() => {
+    if (!toast) return;
+    const t = window.setTimeout(() => setToast(null), 3600);
+    return () => window.clearTimeout(t);
+  }, [toast]);
+
+  // Listen for ChromeOS / PWA install prompt (Lenovo Chromebook Duet 9)
+  useEffect(() => {
+    const onPrompt = (e: Event) => {
+      e.preventDefault();
+      setInstallPrompt(e as BeforeInstallPromptEvent);
+    };
+    window.addEventListener('beforeinstallprompt', onPrompt);
+    return () => window.removeEventListener('beforeinstallprompt', onPrompt);
+  }, []);
+
+  // Sync theme attribute to document
+  useEffect(() => {
+    document.documentElement.setAttribute('data-theme', prefs.theme);
+    const metaTheme = document.querySelector('meta[name="theme-color"]');
+    if (metaTheme) {
+      metaTheme.setAttribute(
+        'content',
+        prefs.theme === 'dark' ? '#151513' : prefs.theme === 'sepia' ? '#EFE5D1' : '#F5F3EE'
+      );
+    }
+  }, [prefs.theme]);
+
+  // Bootstrap local library & starter content
+  useEffect(() => {
+    let active = true;
+    const init = async () => {
+      try {
+        const [loadedPrefs, alreadySeeded] = await Promise.all([
+          loadPreferences(),
+          isSeeded(),
+        ]);
+        if (!active) return;
+        setPrefs(loadedPrefs);
+        if (loadedPrefs.googleClientId) {
+          setRuntimeClientId(loadedPrefs.googleClientId);
+          initGoogleAuth(loadedPrefs.googleClientId);
+        }
+
+        if (!alreadySeeded) {
+          const starterPdfs = await generateStarterPdfBooks();
+          const now = Date.now();
+          for (let i = 0; i < starterPdfs.length; i++) {
+            const item = starterPdfs[i];
+            const meta = await extractPdfMetadataAndCover(item.bytes);
+            const book: PdfBook = {
+              id: `book_starter_${i}_${now}`,
+              title: item.title,
+              author: item.author,
+              source: 'starter',
+              fileSize: item.bytes.byteLength,
+              pageCount: meta.pageCount,
+              currentPage: 1,
+              bookmarks: [],
+              annotations: {},
+              coverDataUrl: meta.coverDataUrl,
+              createdAt: now - i * 1000,
+              updatedAt: now - i * 1000,
+              lastOpenedAt: now - i * 1000,
+            };
+            await saveBookWithBytes(book, item.bytes);
+          }
+
+          const starterNotebook: Notebook = {
+            id: `nb_starter_${now}`,
+            title: 'Quick Scratchpad',
+            folder: 'Quick Notes',
+            coverTone: 'charcoal',
+            pages: [
+              { id: `pg_${now}_1`, template: 'lined', strokes: [], notes: [] },
+              { id: `pg_${now}_2`, template: 'dot-grid', strokes: [], notes: [] },
+              { id: `pg_${now}_3`, template: 'planner', strokes: [], notes: [] },
+            ],
+            currentPageIndex: 0,
+            createdAt: now,
+            updatedAt: now,
+          };
+          await saveNotebook(starterNotebook);
+          await markSeeded();
+        }
+
+        const [allBooks, allNotebooks] = await Promise.all([
+          getAllBooks(),
+          getAllNotebooks(),
+        ]);
+        if (!active) return;
+        setBooks(allBooks);
+        setNotebooks(allNotebooks);
+      } catch (err) {
+        console.error('Initialization error:', err);
+        showToast('Could not initialize local storage.');
+      } finally {
+        if (active) setLoading(false);
+      }
+    };
+    void init();
+    return () => {
+      active = false;
+    };
+  }, []);
+
+  const updatePrefs = (patch: Partial<AppPreferences>) => {
+    setPrefs((prev) => {
+      const next = { ...prev, ...patch };
+      void savePreferences(next);
+      return next;
+    });
+  };
+
+  const handleOpenBook = async (book: PdfBook) => {
+    const bytes = await getBookBytes(book.id);
+    if (!bytes) {
+      showToast('PDF file data could not be loaded.');
+      return;
+    }
+    const updated: PdfBook = { ...book, lastOpenedAt: Date.now() };
+    await saveBookMeta(updated);
+    setBooks((prev) =>
+      prev.map((b) => (b.id === book.id ? updated : b)).sort((a, b) => b.lastOpenedAt - a.lastOpenedAt)
+    );
+    setActiveBookBytes(bytes);
+    setActiveBookId(book.id);
+  };
+
+  const handleUpdateBook = (next: PdfBook) => {
+    setBooks((prev) => prev.map((b) => (b.id === next.id ? next : b)));
+    void saveBookMeta(next);
+  };
+
+  const handleImportLocalFiles = async (files: FileList | File[]) => {
+    const list = Array.from(files).filter(
+      (f) => f.type === 'application/pdf' || f.name.toLowerCase().endsWith('.pdf')
+    );
+    if (list.length === 0) {
+      showToast('Please choose one or more PDF files.');
+      return;
+    }
+
+    let importedCount = 0;
+    let firstBook: PdfBook | null = null;
+    let firstBytes: ArrayBuffer | null = null;
+
+    for (const file of list) {
+      try {
+        const bytes = await file.arrayBuffer();
+        const meta = await extractPdfMetadataAndCover(bytes);
+        const now = Date.now();
+        const cleanTitle = file.name.replace(/\.pdf$/i, '');
+        const book: PdfBook = {
+          id: `book_${now}_${Math.random().toString(36).slice(2, 7)}`,
+          title: cleanTitle,
+          author: 'Local PDF',
+          source: 'local',
+          fileSize: bytes.byteLength,
+          pageCount: meta.pageCount,
+          currentPage: 1,
+          bookmarks: [],
+          annotations: {},
+          coverDataUrl: meta.coverDataUrl,
+          createdAt: now,
+          updatedAt: now,
+          lastOpenedAt: now,
+        };
+        await saveBookWithBytes(book, bytes);
+        setBooks((prev) => [book, ...prev]);
+        importedCount += 1;
+        if (!firstBook) {
+          firstBook = book;
+          firstBytes = bytes;
+        }
+      } catch (err) {
+        console.error('Import failed for', file.name, err);
+        showToast(`Could not import ${file.name}`);
+      }
+    }
+
+    if (importedCount === 1 && firstBook && firstBytes) {
+      showToast(`Added "${firstBook.title}" to your shelf.`);
+      setActiveBookBytes(firstBytes);
+      setActiveBookId(firstBook.id);
+    } else if (importedCount > 1) {
+      showToast(`Imported ${importedCount} PDF books to your shelf.`);
+    }
+  };
+
+  const handleImportDrivePdf = async (file: DriveFileItem, bytes: ArrayBuffer) => {
+    const meta = await extractPdfMetadataAndCover(bytes);
+    const now = Date.now();
+    const cleanTitle = file.name.replace(/\.pdf$/i, '');
+    const existing = books.find((b) => b.driveFileId === file.id);
+
+    const book: PdfBook = existing
+      ? {
+          ...existing,
+          title: cleanTitle,
+          fileSize: bytes.byteLength,
+          pageCount: meta.pageCount,
+          coverDataUrl: meta.coverDataUrl || existing.coverDataUrl,
+          updatedAt: now,
+          lastOpenedAt: now,
+        }
+      : {
+          id: `book_drive_${now}_${Math.random().toString(36).slice(2, 6)}`,
+          title: cleanTitle,
+          author: 'Google Drive',
+          source: 'drive',
+          driveFileId: file.id,
+          fileSize: bytes.byteLength,
+          pageCount: meta.pageCount,
+          currentPage: 1,
+          bookmarks: [],
+          annotations: {},
+          coverDataUrl: meta.coverDataUrl,
+          createdAt: now,
+          updatedAt: now,
+          lastOpenedAt: now,
+        };
+
+    await saveBookWithBytes(book, bytes);
+    setBooks((prev) => {
+      const filtered = prev.filter((b) => b.id !== book.id);
+      return [book, ...filtered];
+    });
+    setActiveTab('library');
+    setActiveBookBytes(bytes);
+    setActiveBookId(book.id);
+    showToast(`Opened "${cleanTitle}" from Google Drive.`);
+  };
+
+  const requestDeleteBook = (book: PdfBook) => {
+    setConfirmDialog({
+      title: 'Remove PDF Book?',
+      actionLabel: 'Delete from local library',
+      targetName: book.title,
+      itemCount: 1,
+      description:
+        'This removes the book copy and its handwritten annotations from this device. Your original file in Google Drive or Chromebook Files is untouched.',
+      confirmText: 'Remove Book',
+      destructive: true,
+      onConfirm: async () => {
+        await deleteBook(book.id);
+        setBooks((prev) => prev.filter((b) => b.id !== book.id));
+        if (activeBookId === book.id) {
+          setActiveBookId(null);
+          setActiveBookBytes(null);
+        }
+        showToast(`Removed "${book.title}".`);
+      },
+    });
+  };
+
+  const handleCreateNotebook = (nb: Notebook) => {
+    setNotebooks((prev) => [nb, ...prev]);
+    void saveNotebook(nb);
+  };
+
+  const handleUpdateNotebook = (nb: Notebook) => {
+    setNotebooks((prev) => prev.map((n) => (n.id === nb.id ? nb : n)));
+    void saveNotebook(nb);
+  };
+
+  const requestDeleteNotebook = (nb: Notebook) => {
+    setConfirmDialog({
+      title: 'Delete Notebook?',
+      actionLabel: 'Delete notebook locally',
+      targetName: nb.title,
+      itemCount: nb.pages.length,
+      description: `This permanently deletes "${nb.title}" and all ${nb.pages.length} page(s) stored on this device.`,
+      confirmText: 'Delete Notebook',
+      destructive: true,
+      onConfirm: async () => {
+        await deleteNotebook(nb.id);
+        setNotebooks((prev) => prev.filter((n) => n.id !== nb.id));
+        if (activeNotebookId === nb.id) setActiveNotebookId(null);
+        showToast(`Deleted "${nb.title}".`);
+      },
+    });
+  };
+
+  const requestSavePdfToDrive = (
+    filename: string,
+    bytes: Uint8Array,
+    notebookToLink?: Notebook
+  ) => {
+    setConfirmDialog({
+      title: 'Save PDF to Google Drive',
+      actionLabel: notebookToLink?.driveFileId
+        ? 'Update PDF in Google Drive'
+        : 'Upload PDF to Google Drive',
+      targetName: filename,
+      itemCount: 1,
+      description:
+        'Confirm to upload this PDF file to your Google Drive. You will be prompted to authorize Google Drive if not already signed in.',
+      confirmText: 'Save to Drive',
+      onConfirm: async () => {
+        try {
+          const uploaded = await uploadPdfToDrive(
+            filename,
+            bytes,
+            notebookToLink?.driveFileId
+          );
+          if (notebookToLink) {
+            handleUpdateNotebook({
+              ...notebookToLink,
+              driveFileId: uploaded.id,
+              driveSyncedAt: Date.now(),
+            });
+          }
+          showToast(`Saved "${uploaded.name}" to Google Drive.`);
+        } catch (err) {
+          const msg = err instanceof Error ? err.message : 'Google Drive upload failed.';
+          showToast(msg);
+          if (msg.includes('Client ID is not configured')) {
+            setActiveBookId(null);
+            setActiveNotebookId(null);
+            setActiveTab('drive');
+          }
+        }
+      },
+    });
+  };
+
+  const handleExportNotebookFromDriveTab = async (nb: Notebook) => {
+    const bytes = await exportNotebookToPdf(nb, prefs.theme);
+    requestSavePdfToDrive(`${nb.title}.pdf`, bytes, nb);
+  };
+
+  const activeBook = books.find((b) => b.id === activeBookId) || null;
+  const isFullscreenWorkspace = Boolean(
+    (activeBook && activeBookBytes) || (activeTab === 'notebooks' && activeNotebookId)
+  );
+
+  const cycleTheme = (mode: ThemeMode) => updatePrefs({ theme: mode });
+
+  return (
+    <div
+      className="flex h-full w-full flex-col sm:flex-row"
+      style={{ backgroundColor: 'var(--bg-app)', color: 'var(--text-primary)' }}
+    >
+      {/* Left Navigation Rail (Tablet/Desktop) — hidden when inside full-screen reader/editor */}
+      {!isFullscreenWorkspace && (
+        <aside
+          className="hidden w-60 shrink-0 flex-col justify-between border-r p-4 sm:flex"
+          style={{
+            backgroundColor: 'var(--bg-surface)',
+            borderColor: 'var(--border-hairline)',
+          }}
+        >
+          <div>
+            {/* Brand Wordmark */}
+            <div className="flex items-center gap-2.5 px-2 py-2">
+              <div
+                className="flex h-9 w-9 items-center justify-center rounded-xl"
+                style={{
+                  backgroundColor: 'var(--accent)',
+                  color: 'var(--accent-contrast)',
+                }}
+              >
+                <NotebookPen className="h-5 w-5" />
+              </div>
+              <div>
+                <div className="font-serif-scribe text-lg font-semibold leading-none">
+                  Duet Scribe
+                </div>
+                <div className="mt-1 text-[11px]" style={{ color: 'var(--text-muted)' }}>
+                  Paper &amp; PDF Studio
+                </div>
+              </div>
+            </div>
+
+            {/* Primary Nav */}
+            <nav className="mt-6 space-y-1" aria-label="Main navigation">
+              {(
+                [
+                  { id: 'library', label: 'Library', icon: BookOpen, badge: books.length },
+                  { id: 'notebooks', label: 'Notebooks', icon: NotebookPen, badge: notebooks.length },
+                  { id: 'drive', label: 'Google Drive', icon: Cloud },
+                ] as Array<{
+                  id: ActiveTab;
+                  label: string;
+                  icon: React.FC<{ className?: string }>;
+                  badge?: number;
+                }>
+              ).map((item) => {
+                const Icon = item.icon;
+                const active = activeTab === item.id;
+                return (
+                  <button
+                    key={item.id}
+                    type="button"
+                    onClick={() => {
+                      setActiveTab(item.id);
+                      setActiveBookId(null);
+                      setActiveNotebookId(null);
+                    }}
+                    className="flex w-full items-center justify-between rounded-xl px-3 py-2.5 text-sm font-medium transition"
+                    style={{
+                      backgroundColor: active ? 'var(--accent)' : 'transparent',
+                      color: active ? 'var(--accent-contrast)' : 'var(--text-secondary)',
+                    }}
+                  >
+                    <span className="flex items-center gap-3">
+                      <Icon className="h-[18px] w-[18px]" />
+                      <span>{item.label}</span>
+                    </span>
+                    {typeof item.badge === 'number' && (
+                      <span
+                        className="rounded-full px-2 py-0.5 text-[11px]"
+                        style={{
+                          backgroundColor: active
+                            ? 'rgba(255,255,255,0.18)'
+                            : 'var(--bg-subtle)',
+                        }}
+                      >
+                        {item.badge}
+                      </span>
+                    )}
+                  </button>
+                );
+              })}
+            </nav>
+          </div>
+
+          {/* Bottom Controls: Paper Mode + ChromeOS Install */}
+          <div className="space-y-3">
+            {installPrompt && (
+              <button
+                type="button"
+                onClick={async () => {
+                  await installPrompt.prompt();
+                  setInstallPrompt(null);
+                }}
+                className="flex w-full items-center justify-center gap-2 rounded-xl border px-3 py-2 text-xs font-medium transition hover:bg-black/5"
+                style={{ borderColor: 'var(--border-hairline)' }}
+              >
+                <Download className="h-3.5 w-3.5" />
+                <span>Install on Chromebook</span>
+              </button>
+            )}
+
+            <div
+              className="rounded-2xl border p-2.5"
+              style={{
+                borderColor: 'var(--border-hairline)',
+                backgroundColor: 'var(--bg-app)',
+              }}
+            >
+              <div
+                className="mb-2 px-1 text-[10px] font-semibold tracking-wider uppercase"
+                style={{ color: 'var(--text-muted)' }}
+              >
+                Reading Light
+              </div>
+              <div className="grid grid-cols-3 gap-1">
+                {(
+                  [
+                    ['paper', 'Paper', Sun],
+                    ['sepia', 'Warm', Sunset],
+                    ['dark', 'Dark', Moon],
+                  ] as Array<[ThemeMode, string, React.FC<{ className?: string }>]>
+                ).map(([mode, label, Icon]) => {
+                  const selected = prefs.theme === mode;
+                  return (
+                    <button
+                      key={mode}
+                      type="button"
+                      onClick={() => cycleTheme(mode)}
+                      className="flex flex-col items-center gap-1 rounded-xl py-1.5 text-[11px] font-medium transition"
+                      style={{
+                        backgroundColor: selected ? 'var(--bg-elevated)' : 'transparent',
+                        color: selected ? 'var(--text-primary)' : 'var(--text-muted)',
+                        boxShadow: selected ? '0 1px 4px rgba(0,0,0,0.08)' : 'none',
+                      }}
+                    >
+                      <Icon className="h-3.5 w-3.5" />
+                      <span>{label}</span>
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+          </div>
+        </aside>
+      )}
+
+      {/* Main Content Stage */}
+      <main className="relative flex-1 overflow-hidden">
+        {activeBook && activeBookBytes ? (
+          <PdfReaderView
+            book={activeBook}
+            pdfBytes={activeBookBytes}
+            theme={prefs.theme}
+            stylusOnly={prefs.stylusOnly}
+            toolbarSide={prefs.toolbarSide}
+            onToggleStylusOnly={() => updatePrefs({ stylusOnly: !prefs.stylusOnly })}
+            onToggleToolbarSide={() =>
+              updatePrefs({ toolbarSide: prefs.toolbarSide === 'right' ? 'left' : 'right' })
+            }
+            onUpdateBook={handleUpdateBook}
+            onBack={() => {
+              setActiveBookId(null);
+              setActiveBookBytes(null);
+            }}
+            onSaveToDrive={(filename, bytes) => requestSavePdfToDrive(filename, bytes)}
+            onToast={showToast}
+          />
+        ) : activeTab === 'library' ? (
+          <LibraryView
+            books={books}
+            loading={loading}
+            onOpenBook={(b) => void handleOpenBook(b)}
+            onImportLocalFiles={handleImportLocalFiles}
+            onOpenDriveTab={() => setActiveTab('drive')}
+            onDeleteBook={requestDeleteBook}
+          />
+        ) : activeTab === 'notebooks' ? (
+          <NotebooksView
+            notebooks={notebooks}
+            activeNotebookId={activeNotebookId}
+            theme={prefs.theme}
+            stylusOnly={prefs.stylusOnly}
+            toolbarSide={prefs.toolbarSide}
+            onSelectNotebook={setActiveNotebookId}
+            onCreateNotebook={handleCreateNotebook}
+            onUpdateNotebook={handleUpdateNotebook}
+            onDeleteNotebook={requestDeleteNotebook}
+            onToggleStylusOnly={() => updatePrefs({ stylusOnly: !prefs.stylusOnly })}
+            onToggleToolbarSide={() =>
+              updatePrefs({ toolbarSide: prefs.toolbarSide === 'right' ? 'left' : 'right' })
+            }
+            onSaveNotebookToDrive={(nb, bytes) =>
+              requestSavePdfToDrive(`${nb.title}.pdf`, bytes, nb)
+            }
+            onToast={showToast}
+          />
+        ) : (
+          <DriveView
+            notebooks={notebooks}
+            savedClientId={prefs.googleClientId}
+            onSaveClientId={(clientId) => updatePrefs({ googleClientId: clientId })}
+            onImportDrivePdf={handleImportDrivePdf}
+            onExportNotebookToDrive={handleExportNotebookFromDriveTab}
+            onToast={showToast}
+          />
+        )}
+      </main>
+
+      {/* Mobile / Portrait Bottom Navigation Bar */}
+      {!isFullscreenWorkspace && (
+        <nav
+          className="flex items-center justify-around border-t px-2 py-2 sm:hidden"
+          style={{
+            backgroundColor: 'var(--bg-surface)',
+            borderColor: 'var(--border-hairline)',
+          }}
+        >
+          {(
+            [
+              ['library', 'Library', BookOpen],
+              ['notebooks', 'Notebooks', NotebookPen],
+              ['drive', 'Drive', Cloud],
+            ] as Array<[ActiveTab, string, React.FC<{ className?: string }>]>
+          ).map(([id, label, Icon]) => {
+            const active = activeTab === id;
+            return (
+              <button
+                key={id}
+                type="button"
+                onClick={() => setActiveTab(id)}
+                className="flex flex-col items-center gap-0.5 rounded-xl px-4 py-1 text-[11px] font-medium"
+                style={{
+                  color: active ? 'var(--text-primary)' : 'var(--text-muted)',
+                }}
+              >
+                <Icon className="h-5 w-5" />
+                <span>{label}</span>
+              </button>
+            );
+          })}
+          <button
+            type="button"
+            onClick={() =>
+              cycleTheme(
+                prefs.theme === 'paper' ? 'sepia' : prefs.theme === 'sepia' ? 'dark' : 'paper'
+              )
+            }
+            className="flex flex-col items-center gap-0.5 rounded-xl px-3 py-1 text-[11px] font-medium"
+            style={{ color: 'var(--text-muted)' }}
+          >
+            {prefs.theme === 'dark' ? (
+              <Moon className="h-5 w-5" />
+            ) : prefs.theme === 'sepia' ? (
+              <Sunset className="h-5 w-5" />
+            ) : (
+              <Sun className="h-5 w-5" />
+            )}
+            <span>Theme</span>
+          </button>
+        </nav>
+      )}
+
+      {/* Confirmation Dialog */}
+      <ConfirmModal dialog={confirmDialog} onClose={() => setConfirmDialog(null)} />
+
+      {/* Toast feedback */}
+      {toast && (
+        <div
+          role="status"
+          aria-live="polite"
+          className="fixed bottom-16 left-1/2 z-50 -translate-x-1/2 rounded-full border px-4 py-2 text-xs font-medium shadow-xl sm:bottom-6"
+          style={{
+            backgroundColor: 'var(--accent)',
+            color: 'var(--accent-contrast)',
+            borderColor: 'var(--border-hairline)',
+          }}
+        >
+          {toast}
+        </div>
+      )}
+    </div>
+  );
+}
+
+export default App;
