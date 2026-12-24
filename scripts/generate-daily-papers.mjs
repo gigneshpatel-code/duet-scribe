@@ -252,6 +252,124 @@ async function loadPreviousEditions() {
   return [];
 }
 
+const WMO_CONDITIONS = {
+  0: 'Clear Sky',
+  1: 'Mainly Clear',
+  2: 'Partly Cloudy',
+  3: 'Overcast',
+  45: 'Fog',
+  48: 'Mist',
+  51: 'Light Drizzle',
+  53: 'Drizzle',
+  55: 'Heavy Drizzle',
+  61: 'Light Rain',
+  63: 'Rain',
+  65: 'Heavy Rain',
+  80: 'Rain Showers',
+  95: 'Thunderstorm',
+};
+
+async function fetchUaeWeather() {
+  const controller = new AbortController();
+  const timeout = setTimeout(() => controller.abort(), 8_000);
+  try {
+    const res = await fetch(
+      'https://api.open-meteo.com/v1/forecast?latitude=25.2048&longitude=55.2708&current=temperature_2m,weather_code&daily=temperature_2m_max,temperature_2m_min&timezone=Asia%2FDubai&forecast_days=1',
+      { signal: controller.signal }
+    );
+    if (!res.ok) return undefined;
+    const data = await res.json();
+    const tempC = Math.round(Number(data?.current?.temperature_2m));
+    const highC = Math.round(Number(data?.daily?.temperature_2m_max?.[0]));
+    const lowC = Math.round(Number(data?.daily?.temperature_2m_min?.[0]));
+    const code = Number(data?.current?.weather_code ?? 0);
+    if (!Number.isFinite(tempC)) return undefined;
+    return {
+      location: 'Dubai, UAE',
+      tempC,
+      highC: Number.isFinite(highC) ? highC : tempC + 2,
+      lowC: Number.isFinite(lowC) ? lowC : tempC - 4,
+      condition: WMO_CONDITIONS[code] || 'Fair',
+    };
+  } catch {
+    return undefined;
+  } finally {
+    clearTimeout(timeout);
+  }
+}
+
+async function fetchYahooQuote(symbol, label, prefix = '') {
+  const controller = new AbortController();
+  const timeout = setTimeout(() => controller.abort(), 7_000);
+  try {
+    const res = await fetch(
+      `https://query1.finance.yahoo.com/v8/finance/chart/${encodeURIComponent(symbol)}?range=2d&interval=1d`,
+      {
+        signal: controller.signal,
+        headers: { 'User-Agent': 'Mozilla/5.0 DuetScribeDailyPapers/1.0' },
+      }
+    );
+    if (!res.ok) return null;
+    const json = await res.json();
+    const meta = json?.chart?.result?.[0]?.meta;
+    const price = Number(meta?.regularMarketPrice);
+    const prev = Number(meta?.chartPreviousClose ?? meta?.previousClose);
+    if (!Number.isFinite(price)) return null;
+    let changePct;
+    let direction = 'flat';
+    if (Number.isFinite(prev) && prev > 0) {
+      const pct = ((price - prev) / prev) * 100;
+      direction = pct > 0.05 ? 'up' : pct < -0.05 ? 'down' : 'flat';
+      changePct = `${pct >= 0 ? '+' : ''}${pct.toFixed(2)}%`;
+    }
+    const formatted =
+      price >= 1000
+        ? `${prefix}${Math.round(price).toLocaleString('en-US')}`
+        : `${prefix}${price.toFixed(2)}`;
+    return { label, value: formatted, changePct, direction };
+  } catch {
+    return null;
+  } finally {
+    clearTimeout(timeout);
+  }
+}
+
+async function fetchFxRates() {
+  const controller = new AbortController();
+  const timeout = setTimeout(() => controller.abort(), 7_000);
+  try {
+    const res = await fetch('https://open.er-api.com/v6/latest/GBP', {
+      signal: controller.signal,
+    });
+    if (!res.ok) return [];
+    const data = await res.json();
+    const rates = data?.rates || {};
+    const items = [];
+    if (Number.isFinite(rates.AED)) {
+      items.push({ label: 'GBP/AED', value: Number(rates.AED).toFixed(2), direction: 'flat' });
+    }
+    if (Number.isFinite(rates.USD)) {
+      items.push({ label: 'GBP/USD', value: Number(rates.USD).toFixed(3), direction: 'flat' });
+    }
+    return items;
+  } catch {
+    return [];
+  } finally {
+    clearTimeout(timeout);
+  }
+}
+
+async function fetchMarketsSnapshot() {
+  const [sp500, ftse, gold, brent, fx] = await Promise.all([
+    fetchYahooQuote('^GSPC', 'S&P 500'),
+    fetchYahooQuote('^FTSE', 'FTSE 100'),
+    fetchYahooQuote('GC=F', 'Gold', '$'),
+    fetchYahooQuote('BZ=F', 'Brent', '$'),
+    fetchFxRates(),
+  ]);
+  return [sp500, ftse, gold, brent, ...fx].filter(Boolean);
+}
+
 async function main() {
   const argEdition = process.argv.find((a) => a.startsWith('--edition='))?.split('=')[1];
   const now = new Date();
@@ -264,10 +382,12 @@ async function main() {
         ? 'evening'
         : 'morning';
 
-  const [headlineBatches, financeBatches, worldBatches] = await Promise.all([
+  const [headlineBatches, financeBatches, worldBatches, weather, markets] = await Promise.all([
     Promise.all(FEEDS.headlines.map(fetchFeed)),
     Promise.all(FEEDS.finance.map(fetchFeed)),
     Promise.all(FEEDS.world.map(fetchFeed)),
+    fetchUaeWeather(),
+    fetchMarketsSnapshot(),
   ]);
 
   const seenTitles = new Set();
@@ -285,6 +405,8 @@ async function main() {
     editionNumber: uae.editionNumber,
     generatedAt: now.toISOString(),
     leadHeadline: headlines[0]?.title || world[0]?.title || 'Global Briefing Dispatch',
+    ...(weather ? { weather } : {}),
+    ...(markets.length > 0 ? { markets } : {}),
     sections: [
       {
         id: 'headlines',
@@ -323,7 +445,7 @@ async function main() {
   await fs.writeFile(OUTPUT_FILE, JSON.stringify(payload, null, 2) + '\n', 'utf8');
 
   console.log(
-    `Generated ${editionId}: ${headlines.length} headlines, ${finance.length} finance, ${world.length} world (${merged.length} editions in archive).`
+    `Generated ${editionId}: ${headlines.length} headlines, ${finance.length} finance, ${world.length} world, weather=${weather ? `${weather.tempC}C` : 'n/a'}, markets=${markets.length}.`
   );
 }
 

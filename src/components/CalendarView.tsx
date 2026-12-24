@@ -9,6 +9,7 @@ import {
   updateCalendarEvent,
 } from '../services/googleCalendar';
 import { GoogleAuthorizeButton } from './GoogleAuthorizeButton';
+import { TasksPanel } from './TasksPanel';
 import {
   AlertCircle,
   Calendar as CalendarIcon,
@@ -620,6 +621,10 @@ export const CalendarView: React.FC<CalendarViewProps> = ({
                 ))}
               </div>
             )}
+
+            <div className="mt-6 border-t pt-5" style={{ borderColor: 'var(--border-hairline)' }}>
+              <TasksPanel compact onRequestConfirm={onRequestConfirm} onToast={onToast} />
+            </div>
           </aside>
         </div>
       )}

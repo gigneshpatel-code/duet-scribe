@@ -1,6 +1,7 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import {
   CalendarEventItem,
+  ConfirmDialogState,
   DailyPaperEdition,
   DailyPaperUserNotes,
   DailyPapersFeed,
@@ -24,12 +25,14 @@ import {
 import { GoogleAuthorizeButton } from './GoogleAuthorizeButton';
 import { InkLayer } from './InkLayer';
 import { WritingToolbar } from './WritingToolbar';
+import { TasksPanel } from './TasksPanel';
 import {
   AlertCircle,
   Calendar,
   ChevronDown,
   ChevronUp,
   Clock,
+  CloudSun,
   CloudUpload,
   Download,
   ExternalLink,
@@ -40,6 +43,8 @@ import {
   PenTool,
   RefreshCw,
   Sun,
+  TrendingDown,
+  TrendingUp,
 } from 'lucide-react';
 
 interface DailyPapersViewProps {
@@ -54,6 +59,7 @@ interface DailyPapersViewProps {
   onToggleStylusOnly: () => void;
   onToggleToolbarSide: () => void;
   onSavePaperToDrive: (filename: string, bytes: Uint8Array) => void;
+  onRequestConfirm: (dialog: ConfirmDialogState) => void;
   onToast: (msg: string) => void;
 }
 
@@ -89,6 +95,7 @@ export const DailyPapersView: React.FC<DailyPapersViewProps> = ({
   onToggleStylusOnly,
   onToggleToolbarSide,
   onSavePaperToDrive,
+  onRequestConfirm,
   onToast,
 }) => {
   const editions = feed?.editions || [];
@@ -428,7 +435,7 @@ export const DailyPapersView: React.FC<DailyPapersViewProps> = ({
             {/* Prime Minister's Red-Box Top Banner */}
             <div
               className="flex flex-wrap items-center justify-between gap-2 rounded-lg px-4 py-2 text-[11px] font-semibold tracking-[0.18em] uppercase text-[#FAF6EE]"
-              style={{ backgroundColor: '#6E1E24' }}
+              style={{ backgroundColor: theme === 'eink' ? '#000000' : '#6E1E24' }}
             >
               <span className="flex items-center gap-2">
                 <span>RED BOX BRIEFING</span>
@@ -471,6 +478,64 @@ export const DailyPapersView: React.FC<DailyPapersViewProps> = ({
                 </span>
                 <span>DELIVERED 7:00 AM &amp; 9:00 PM</span>
               </div>
+
+              {/* Weather & Markets Ticker Strip */}
+              {(activeEdition.weather || (activeEdition.markets && activeEdition.markets.length > 0)) && (
+                <div
+                  className="mt-3 flex flex-wrap items-center justify-between gap-2.5 rounded-xl border px-3.5 py-2.5 text-left text-xs"
+                  style={{
+                    borderColor: 'var(--border-hairline)',
+                    backgroundColor: 'var(--bg-elevated)',
+                  }}
+                >
+                  {activeEdition.weather && (
+                    <div className="flex items-center gap-2 pr-2">
+                      <CloudSun className="h-4 w-4 shrink-0" style={{ color: 'var(--accent-warm)' }} />
+                      <div>
+                        <span className="font-semibold">{activeEdition.weather.location}:</span>{' '}
+                        <span>
+                          {activeEdition.weather.tempC}°C {activeEdition.weather.condition}
+                        </span>{' '}
+                        <span style={{ color: 'var(--text-muted)' }}>
+                          (H {activeEdition.weather.highC}° / L {activeEdition.weather.lowC}°)
+                        </span>
+                      </div>
+                    </div>
+                  )}
+
+                  {activeEdition.markets && activeEdition.markets.length > 0 && (
+                    <div className="flex flex-wrap items-center gap-x-4 gap-y-1">
+                      {activeEdition.markets.map((m) => (
+                        <div key={m.label} className="flex items-center gap-1 tabular-nums">
+                          <span className="font-semibold" style={{ color: 'var(--text-muted)' }}>
+                            {m.label}
+                          </span>
+                          <span className="font-semibold">{m.value}</span>
+                          {m.changePct && (
+                            <span
+                              className="inline-flex items-center text-[11px] font-medium"
+                              style={{
+                                color:
+                                  theme === 'eink'
+                                    ? '#000000'
+                                    : m.direction === 'up'
+                                      ? '#237A4B'
+                                      : m.direction === 'down'
+                                        ? '#B43E32'
+                                        : 'var(--text-muted)',
+                              }}
+                            >
+                              {m.direction === 'up' && <TrendingUp className="mr-0.5 h-3 w-3" />}
+                              {m.direction === 'down' && <TrendingDown className="mr-0.5 h-3 w-3" />}
+                              {m.changePct}
+                            </span>
+                          )}
+                        </div>
+                      ))}
+                    </div>
+                  )}
+                </div>
+              )}
             </div>
 
             {/* SECTION I — THE DIARY (GOOGLE CALENDAR) */}
@@ -771,6 +836,15 @@ export const DailyPapersView: React.FC<DailyPapersViewProps> = ({
                   <PenTool className="h-3.5 w-3.5" />
                   <span>{showWritingDock ? 'Hide Pen Tools' : 'Show Pen Tools'}</span>
                 </button>
+              </div>
+
+              {/* Google Tasks Action Checklist */}
+              <div className="mt-4">
+                <TasksPanel
+                  compact
+                  onRequestConfirm={onRequestConfirm}
+                  onToast={onToast}
+                />
               </div>
 
               {/* Quick Typed Notes Box */}

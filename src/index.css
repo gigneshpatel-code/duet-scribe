@@ -48,6 +48,34 @@
   --shadow-book: 0 10px 24px rgba(0, 0, 0, 0.45), 0 1px 3px rgba(0, 0, 0, 0.3);
 }
 
+[data-theme="eink"] {
+  --bg-app: #FFFFFF;
+  --bg-surface: #FFFFFF;
+  --bg-elevated: #FFFFFF;
+  --bg-subtle: #EDEDED;
+  --border-hairline: #000000;
+  --text-primary: #000000;
+  --text-secondary: #1A1A1A;
+  --text-muted: #404040;
+  --accent: #000000;
+  --accent-warm: #000000;
+  --accent-contrast: #FFFFFF;
+  --shadow-soft: none;
+  --shadow-book: 0 0 0 1.5px #000000;
+}
+
+[data-theme="eink"] *,
+[data-theme="eink"] *::before,
+[data-theme="eink"] *::after {
+  transition: none !important;
+  animation: none !important;
+  box-shadow: none !important;
+}
+
+[data-theme="eink"] .paper-surface {
+  background-image: none;
+}
+
 * {
   box-sizing: border-box;
   -webkit-tap-highlight-color: transparent;

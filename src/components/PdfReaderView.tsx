@@ -1,6 +1,7 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import {
   InkStroke,
+  Notebook,
   PdfBook,
   StickyNote,
   ThemeMode,
@@ -13,6 +14,7 @@ import {
 } from '../services/pdfUtils';
 import { InkLayer } from './InkLayer';
 import { WritingToolbar } from './WritingToolbar';
+import { SplitNotebookPane } from './SplitNotebookPane';
 import {
   ArrowLeft,
   Bookmark,
@@ -24,6 +26,7 @@ import {
   Download,
   Loader2,
   NotebookTabs,
+  SplitSquareHorizontal,
   Square,
   X,
   ZoomIn,
@@ -33,9 +36,12 @@ import {
 interface PdfReaderViewProps {
   book: PdfBook;
   pdfBytes: ArrayBuffer;
+  linkedNotebook: Notebook | null;
   theme: ThemeMode;
   stylusOnly: boolean;
   toolbarSide: 'left' | 'right';
+  onEnsureBookNotebook: (book: PdfBook) => Notebook;
+  onUpdateNotebook: (next: Notebook) => void;
   onToggleStylusOnly: () => void;
   onToggleToolbarSide: () => void;
   onUpdateBook: (next: PdfBook) => void;
@@ -191,9 +197,12 @@ const PdfPageSurface: React.FC<PageSurfaceProps> = ({
 export const PdfReaderView: React.FC<PdfReaderViewProps> = ({
   book,
   pdfBytes,
+  linkedNotebook,
   theme,
   stylusOnly,
   toolbarSide,
+  onEnsureBookNotebook,
+  onUpdateNotebook,
   onToggleStylusOnly,
   onToggleToolbarSide,
   onUpdateBook,
@@ -205,6 +214,7 @@ export const PdfReaderView: React.FC<PdfReaderViewProps> = ({
   const [loadError, setLoadError] = useState<string | null>(null);
   const [currentPage, setCurrentPage] = useState<number>(book.currentPage || 1);
   const [spreadMode, setSpreadMode] = useState<boolean>(false);
+  const [splitNotes, setSplitNotes] = useState<boolean>(false);
   const [zoom, setZoom] = useState<number>(1);
   const [showDrawer, setShowDrawer] = useState<boolean>(false);
   const [exporting, setExporting] = useState<boolean>(false);
@@ -495,6 +505,31 @@ export const PdfReaderView: React.FC<PdfReaderViewProps> = ({
             <Bookmark className={`h-4 w-4 ${isBookmarked ? 'fill-current' : ''}`} />
           </button>
 
+          {/* Side-by-Side Split Notebook toggle */}
+          <button
+            type="button"
+            onClick={() => {
+              if (!splitNotes && !linkedNotebook) {
+                onEnsureBookNotebook(book);
+              }
+              setSplitNotes((v) => {
+                const next = !v;
+                if (next) setSpreadMode(false);
+                return next;
+              });
+            }}
+            title="Read side-by-side with a linked notebook"
+            aria-label="Toggle split notebook view"
+            className="inline-flex items-center gap-1.5 rounded-xl border px-2.5 py-2 text-xs font-medium transition hover:bg-black/5"
+            style={{
+              borderColor: splitNotes ? 'var(--accent-warm)' : 'var(--border-hairline)',
+              backgroundColor: splitNotes ? 'var(--bg-subtle)' : 'transparent',
+            }}
+          >
+            <SplitSquareHorizontal className="h-4 w-4" />
+            <span className="hidden lg:inline">Split Notes</span>
+          </button>
+
           {/* Notes & Bookmarks Drawer */}
           <button
             type="button"
@@ -542,51 +577,67 @@ export const PdfReaderView: React.FC<PdfReaderViewProps> = ({
         </div>
       </header>
 
-      {/* Main Reading Stage */}
-      <div className="paper-surface relative flex-1 overflow-auto px-4 py-6 sm:px-14">
-        {loadError ? (
-          <div
-            role="alert"
-            className="mx-auto mt-12 max-w-md rounded-2xl border p-6 text-center"
-            style={{
-              backgroundColor: 'var(--bg-surface)',
-              borderColor: 'var(--border-hairline)',
-            }}
-          >
-            <BookOpen className="mx-auto h-8 w-8 text-red-600" />
-            <p className="mt-3 text-sm font-medium">{loadError}</p>
-          </div>
-        ) : !pdfDoc ? (
-          <div className="flex h-full items-center justify-center">
-            <div className="flex items-center gap-2.5 text-sm" style={{ color: 'var(--text-secondary)' }}>
-              <Loader2 className="h-5 w-5 animate-spin" />
-              <span>Opening book...</span>
+      {/* Main Reading Stage (with optional Side-by-Side Split Notebook) */}
+      <div className="relative flex flex-1 flex-col overflow-hidden lg:flex-row">
+        <div className="paper-surface relative flex-1 overflow-auto px-4 py-6 sm:px-10">
+          {loadError ? (
+            <div
+              role="alert"
+              className="mx-auto mt-12 max-w-md rounded-2xl border p-6 text-center"
+              style={{
+                backgroundColor: 'var(--bg-surface)',
+                borderColor: 'var(--border-hairline)',
+              }}
+            >
+              <BookOpen className="mx-auto h-8 w-8 text-red-600" />
+              <p className="mt-3 text-sm font-medium">{loadError}</p>
             </div>
-          </div>
-        ) : (
-          <div className="mx-auto flex min-h-full w-fit items-center justify-center gap-4 pb-16">
-            {visiblePages.map((pg) => {
-              const ann = book.annotations[pg] || { strokes: [], notes: [] };
-              return (
-                <PdfPageSurface
-                  key={`${book.id}-${pg}`}
-                  pdfDoc={pdfDoc}
-                  pageNumber={pg}
-                  zoom={spreadMode ? Math.min(zoom, 0.72) : zoom}
-                  theme={theme}
-                  strokes={ann.strokes}
-                  notes={ann.notes}
-                  tool={tool}
-                  inkColor={inkColor}
-                  highlightColor={highlightColor}
-                  strokeSize={strokeSize}
-                  stylusOnly={stylusOnly}
-                  onStrokesChange={(next) => updatePageStrokes(pg, next)}
-                  onNotesChange={(next) => updatePageNotes(pg, next)}
-                />
-              );
-            })}
-          </div>
+          ) : !pdfDoc ? (
+            <div className="flex h-full items-center justify-center">
+              <div className="flex items-center gap-2.5 text-sm" style={{ color: 'var(--text-secondary)' }}>
+                <Loader2 className="h-5 w-5 animate-spin" />
+                <span>Opening book...</span>
+              </div>
+            </div>
+          ) : (
+            <div className="mx-auto flex min-h-full w-fit items-center justify-center gap-4 pb-16">
+              {visiblePages.map((pg) => {
+                const ann = book.annotations[pg] || { strokes: [], notes: [] };
+                return (
+                  <PdfPageSurface
+                    key={`${book.id}-${pg}`}
+                    pdfDoc={pdfDoc}
+                    pageNumber={pg}
+                    zoom={splitNotes ? Math.min(zoom, 0.72) : spreadMode ? Math.min(zoom, 0.72) : zoom}
+                    theme={theme}
+                    strokes={ann.strokes}
+                    notes={ann.notes}
+                    tool={tool}
+                    inkColor={inkColor}
+                    highlightColor={highlightColor}
+                    strokeSize={strokeSize}
+                    stylusOnly={stylusOnly}
+                    onStrokesChange={(next) => updatePageStrokes(pg, next)}
+                    onNotesChange={(next) => updatePageNotes(pg, next)}
+                  />
+                );
+              })}
+            </div>
+          )}
+        </div>
+
+        {splitNotes && linkedNotebook && (
+          <SplitNotebookPane
+            notebook={linkedNotebook}
+            theme={theme}
+            tool={tool}
+            inkColor={inkColor}
+            highlightColor={highlightColor}
+            strokeSize={strokeSize}
+            stylusOnly={stylusOnly}
+            onUpdateNotebook={onUpdateNotebook}
+            onClose={() => setSplitNotes(false)}
+          />
         )}
       </div>
 

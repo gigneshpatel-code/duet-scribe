@@ -130,6 +130,10 @@ export async function savePaperNotes(notes: DailyPaperUserNotes): Promise<void> 
   await runTx(STORE_PAPER_NOTES, 'readwrite', (s) => s.put(notes));
 }
 
+export async function getAllPaperNotes(): Promise<DailyPaperUserNotes[]> {
+  return runTx<DailyPaperUserNotes[]>(STORE_PAPER_NOTES, 'readonly', (s) => s.getAll());
+}
+
 export async function loadPreferences(): Promise<AppPreferences> {
   const rec = await runTx<{ key: string; value: AppPreferences } | undefined>(
     STORE_PREFS,

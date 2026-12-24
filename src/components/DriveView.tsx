@@ -24,6 +24,7 @@ import {
   BookDown,
   CheckSquare,
   Cloud,
+  CloudDownload,
   CloudOff,
   CloudUpload,
   Folder,
@@ -48,6 +49,8 @@ interface DriveViewProps {
   onSaveClientId: (clientId: string) => void;
   onSetSendToFolder: (folder: { id: string; name: string }) => void;
   onRequestCreateSendToFolder: (onCreated: (folder: DriveFolderItem) => void) => void;
+  onBackupWorkspaceToDrive: () => void;
+  onRestoreWorkspaceFromDrive: () => Promise<void>;
   onImportDrivePdf: (
     file: DriveFileItem,
     bytes: ArrayBuffer,
@@ -75,11 +78,14 @@ export const DriveView: React.FC<DriveViewProps> = ({
   onSaveClientId,
   onSetSendToFolder,
   onRequestCreateSendToFolder,
+  onBackupWorkspaceToDrive,
+  onRestoreWorkspaceFromDrive,
   onImportDrivePdf,
   onBatchImportComplete,
   onExportNotebookToDrive,
   onToast,
 }) => {
+  const [restoringSync, setRestoringSync] = useState(false);
   const [connected, setConnected] = useState<boolean>(hasValidAccessToken());
   const [configured, setConfigured] = useState<boolean>(
     isClientIdConfigured() || Boolean(savedClientId)
@@ -698,6 +704,63 @@ export const DriveView: React.FC<DriveViewProps> = ({
                     </select>
                   </div>
                 )}
+              </section>
+
+              {/* Cross-Device Workspace Sync (Chromebook <-> E-Ink Tablet) */}
+              <section
+                className="rounded-2xl border p-5"
+                style={{
+                  backgroundColor: 'var(--bg-surface)',
+                  borderColor: 'var(--border-hairline)',
+                }}
+              >
+                <div className="flex flex-wrap items-center justify-between gap-4">
+                  <div className="min-w-0 flex-1">
+                    <h2 className="font-serif-scribe text-xl font-medium">
+                      Cross-Device Sync (Chromebook ↔ E-Ink Tablet)
+                    </h2>
+                    <p className="mt-1 text-xs leading-relaxed" style={{ color: 'var(--text-secondary)' }}>
+                      Back up and merge all of your handwritten notebooks, Daily Papers notes,
+                      bookmarks, and PDF annotations through a single sync file in your Google Drive
+                      (<code>duet-scribe-workspace-sync.json</code>).
+                    </p>
+                  </div>
+                  <div className="flex flex-wrap items-center gap-2">
+                    <button
+                      type="button"
+                      onClick={onBackupWorkspaceToDrive}
+                      className="inline-flex items-center gap-1.5 rounded-xl px-3.5 py-2 text-xs font-medium transition hover:opacity-90"
+                      style={{
+                        backgroundColor: 'var(--accent)',
+                        color: 'var(--accent-contrast)',
+                      }}
+                    >
+                      <CloudUpload className="h-4 w-4" />
+                      <span>Back Up to Drive</span>
+                    </button>
+                    <button
+                      type="button"
+                      disabled={restoringSync}
+                      onClick={async () => {
+                        setRestoringSync(true);
+                        try {
+                          await onRestoreWorkspaceFromDrive();
+                        } finally {
+                          setRestoringSync(false);
+                        }
+                      }}
+                      className="inline-flex items-center gap-1.5 rounded-xl border px-3.5 py-2 text-xs font-medium transition hover:bg-black/5 disabled:opacity-50"
+                      style={{ borderColor: 'var(--border-hairline)' }}
+                    >
+                      {restoringSync ? (
+                        <Loader2 className="h-4 w-4 animate-spin" />
+                      ) : (
+                        <CloudDownload className="h-4 w-4" />
+                      )}
+                      <span>Restore &amp; Merge</span>
+                    </button>
+                  </div>
+                </div>
               </section>
 
               {/* Drive Folders Browser & Checkbox Batch Import */}

@@ -15,6 +15,7 @@ import {
   deleteNotebook,
   getAllBooks,
   getAllNotebooks,
+  getAllPaperNotes,
   getBookBytes,
   isSeeded,
   loadPreferences,
@@ -22,6 +23,7 @@ import {
   saveBookMeta,
   saveBookWithBytes,
   saveNotebook,
+  savePaperNotes,
   savePreferences,
 } from './services/localStore';
 import {
@@ -29,7 +31,12 @@ import {
   extractPdfMetadataAndCover,
   generateStarterPdfBooks,
 } from './services/pdfUtils';
-import { createDriveFolder, uploadPdfToDrive } from './services/googleDrive';
+import {
+  createDriveFolder,
+  downloadWorkspaceBackupFromDrive,
+  uploadPdfToDrive,
+  uploadWorkspaceBackupToDrive,
+} from './services/googleDrive';
 import { initGoogleAuth, setRuntimeClientId } from './services/googleAuth';
 import { LibraryView } from './components/LibraryView';
 import { PdfReaderView } from './components/PdfReaderView';
@@ -43,6 +50,7 @@ import {
   BookOpen,
   Calendar,
   Cloud,
+  Contrast,
   Download,
   Mail,
   Moon,
@@ -130,7 +138,13 @@ export function App() {
     if (metaTheme) {
       metaTheme.setAttribute(
         'content',
-        prefs.theme === 'dark' ? '#151513' : prefs.theme === 'sepia' ? '#EFE5D1' : '#F5F3EE'
+        prefs.theme === 'dark'
+          ? '#151513'
+          : prefs.theme === 'sepia'
+            ? '#EFE5D1'
+            : prefs.theme === 'eink'
+              ? '#FFFFFF'
+              : '#F5F3EE'
       );
     }
   }, [prefs.theme]);
@@ -486,6 +500,134 @@ export function App() {
     showToast(`Saved "${cleanTitle}" from Gmail onto your Library shelf.`);
   };
 
+  const ensureBookNotebook = (book: PdfBook): Notebook => {
+    const linkedId = `nb_book_${book.id}`;
+    const existing = notebooks.find(
+      (n) => n.id === linkedId || n.title === `Notes — ${book.title}`
+    );
+    if (existing) return existing;
+    const now = Date.now();
+    const created: Notebook = {
+      id: linkedId,
+      title: `Notes — ${book.title}`,
+      folder: 'Reading Journal',
+      coverTone: 'linen',
+      pages: [
+        {
+          id: `pg_${now}`,
+          template: 'lined',
+          strokes: [],
+          notes: [],
+        },
+      ],
+      currentPageIndex: 0,
+      createdAt: now,
+      updatedAt: now,
+    };
+    setNotebooks((prev) => [created, ...prev]);
+    void saveNotebook(created);
+    return created;
+  };
+
+  const requestBackupWorkspaceToDrive = () => {
+    setConfirmDialog({
+      title: 'Back Up Workspace to Google Drive?',
+      actionLabel: 'Save workspace sync file to Google Drive',
+      targetName: 'duet-scribe-workspace-sync.json',
+      itemCount: notebooks.length + books.length,
+      description:
+        'Confirm to save your notebooks, Daily Papers notes, bookmarks, and PDF annotations to Google Drive so you can restore and merge them on your Chromebook or E-Ink tablet.',
+      confirmText: 'Back Up Now',
+      onConfirm: async () => {
+        try {
+          const allPaperNotes = await getAllPaperNotes();
+          await uploadWorkspaceBackupToDrive({
+            version: 1,
+            exportedAt: new Date().toISOString(),
+            notebooks,
+            paperNotes: allPaperNotes,
+            bookMeta: books.map((b) => ({
+              title: b.title,
+              driveFileId: b.driveFileId,
+              folder: b.folder,
+              currentPage: b.currentPage,
+              bookmarks: b.bookmarks,
+              annotations: b.annotations,
+              updatedAt: b.updatedAt,
+            })),
+          });
+          showToast('Workspace backed up to Google Drive.');
+        } catch (err) {
+          showToast(err instanceof Error ? err.message : 'Workspace backup failed.');
+        }
+      },
+    });
+  };
+
+  const handleRestoreWorkspaceFromDrive = async () => {
+    try {
+      const backup = await downloadWorkspaceBackupFromDrive();
+      if (!backup) {
+        showToast('No workspace backup file found in Google Drive yet.');
+        return;
+      }
+
+      // Merge notebooks keeping newer updatedAt
+      const nbMap = new Map<string, Notebook>();
+      notebooks.forEach((n) => nbMap.set(n.id, n));
+      let mergedNotebooksCount = 0;
+      for (const remoteNb of backup.notebooks || []) {
+        const localNb = nbMap.get(remoteNb.id);
+        if (!localNb || remoteNb.updatedAt > localNb.updatedAt) {
+          nbMap.set(remoteNb.id, remoteNb);
+          await saveNotebook(remoteNb);
+          mergedNotebooksCount += 1;
+        }
+      }
+      setNotebooks(Array.from(nbMap.values()).sort((a, b) => b.updatedAt - a.updatedAt));
+
+      // Merge Daily Papers notes
+      const localPaperNotes = await getAllPaperNotes();
+      const paperMap = new Map(localPaperNotes.map((p) => [p.editionId, p]));
+      let mergedPapersCount = 0;
+      for (const remotePn of backup.paperNotes || []) {
+        const localPn = paperMap.get(remotePn.editionId);
+        if (!localPn || remotePn.updatedAt > localPn.updatedAt) {
+          await savePaperNotes(remotePn);
+          mergedPapersCount += 1;
+        }
+      }
+
+      // Merge PDF book annotations/bookmarks by driveFileId or title
+      let mergedBooksCount = 0;
+      const updatedBooks = books.map((localBook) => {
+        const remoteMeta = (backup.bookMeta || []).find(
+          (m) =>
+            (m.driveFileId && localBook.driveFileId && m.driveFileId === localBook.driveFileId) ||
+            m.title.toLowerCase() === localBook.title.toLowerCase()
+        );
+        if (!remoteMeta || remoteMeta.updatedAt <= localBook.updatedAt) return localBook;
+        mergedBooksCount += 1;
+        const merged: PdfBook = {
+          ...localBook,
+          currentPage: remoteMeta.currentPage || localBook.currentPage,
+          bookmarks: remoteMeta.bookmarks || localBook.bookmarks,
+          annotations: remoteMeta.annotations || localBook.annotations,
+          updatedAt: remoteMeta.updatedAt,
+        };
+        void saveBookMeta(merged);
+        return merged;
+      });
+      setBooks(updatedBooks);
+
+      showToast(
+        `Restored from Drive: ${mergedNotebooksCount} notebooks, ${mergedPapersCount} Daily Papers notes, ${mergedBooksCount} books updated.`
+      );
+    } catch (err) {
+      showToast(err instanceof Error ? err.message : 'Workspace restore failed.');
+    }
+  };
+
   const requestCreateSendToFolder = (onCreated: (folder: DriveFolderItem) => void) => {
     setConfirmDialog({
       title: 'Create "Send to Duet Scribe" Folder',
@@ -667,12 +809,13 @@ export function App() {
               >
                 Reading Light
               </div>
-              <div className="grid grid-cols-3 gap-1">
+              <div className="grid grid-cols-4 gap-1">
                 {(
                   [
                     ['paper', 'Paper', Sun],
                     ['sepia', 'Warm', Sunset],
                     ['dark', 'Dark', Moon],
+                    ['eink', 'E-Ink', Contrast],
                   ] as Array<[ThemeMode, string, React.FC<{ className?: string }>]>
                 ).map(([mode, label, Icon]) => {
                   const selected = prefs.theme === mode;
@@ -681,7 +824,7 @@ export function App() {
                       key={mode}
                       type="button"
                       onClick={() => cycleTheme(mode)}
-                      className="flex flex-col items-center gap-1 rounded-xl py-1.5 text-[11px] font-medium transition"
+                      className="flex flex-col items-center gap-1 rounded-xl py-1.5 text-[10px] font-medium transition"
                       style={{
                         backgroundColor: selected ? 'var(--bg-elevated)' : 'transparent',
                         color: selected ? 'var(--text-primary)' : 'var(--text-muted)',
@@ -705,9 +848,16 @@ export function App() {
           <PdfReaderView
             book={activeBook}
             pdfBytes={activeBookBytes}
+            linkedNotebook={
+              notebooks.find(
+                (n) => n.id === `nb_book_${activeBook.id}` || n.title === `Notes — ${activeBook.title}`
+              ) || null
+            }
             theme={prefs.theme}
             stylusOnly={prefs.stylusOnly}
             toolbarSide={prefs.toolbarSide}
+            onEnsureBookNotebook={ensureBookNotebook}
+            onUpdateNotebook={handleUpdateNotebook}
             onToggleStylusOnly={() => updatePrefs({ stylusOnly: !prefs.stylusOnly })}
             onToggleToolbarSide={() =>
               updatePrefs({ toolbarSide: prefs.toolbarSide === 'right' ? 'left' : 'right' })
@@ -749,6 +899,7 @@ export function App() {
               updatePrefs({ toolbarSide: prefs.toolbarSide === 'right' ? 'left' : 'right' })
             }
             onSavePaperToDrive={(filename, bytes) => requestSavePdfToDrive(filename, bytes)}
+            onRequestConfirm={setConfirmDialog}
             onToast={showToast}
           />
         ) : activeTab === 'calendar' ? (
@@ -796,6 +947,8 @@ export function App() {
               updatePrefs({ sendToFolderId: folder.id, sendToFolderName: folder.name })
             }
             onRequestCreateSendToFolder={requestCreateSendToFolder}
+            onBackupWorkspaceToDrive={requestBackupWorkspaceToDrive}
+            onRestoreWorkspaceFromDrive={handleRestoreWorkspaceFromDrive}
             onImportDrivePdf={handleImportDrivePdf}
             onBatchImportComplete={handleBatchImportComplete}
             onExportNotebookToDrive={handleExportNotebookFromDriveTab}
@@ -843,18 +996,26 @@ export function App() {
             type="button"
             onClick={() =>
               cycleTheme(
-                prefs.theme === 'paper' ? 'sepia' : prefs.theme === 'sepia' ? 'dark' : 'paper'
+                prefs.theme === 'paper'
+                  ? 'sepia'
+                  : prefs.theme === 'sepia'
+                    ? 'dark'
+                    : prefs.theme === 'dark'
+                      ? 'eink'
+                      : 'paper'
               )
             }
-            className="flex flex-col items-center gap-0.5 rounded-xl px-3 py-1 text-[11px] font-medium"
+            className="flex flex-col items-center gap-0.5 rounded-xl px-2 py-1 text-[10px] font-medium"
             style={{ color: 'var(--text-muted)' }}
           >
-            {prefs.theme === 'dark' ? (
-              <Moon className="h-5 w-5" />
+            {prefs.theme === 'eink' ? (
+              <Contrast className="h-4 w-4" />
+            ) : prefs.theme === 'dark' ? (
+              <Moon className="h-4 w-4" />
             ) : prefs.theme === 'sepia' ? (
-              <Sunset className="h-5 w-5" />
+              <Sunset className="h-4 w-4" />
             ) : (
-              <Sun className="h-5 w-5" />
+              <Sun className="h-4 w-4" />
             )}
             <span>Theme</span>
           </button>

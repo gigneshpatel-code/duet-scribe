@@ -1,4 +1,4 @@
-export type ThemeMode = 'paper' | 'sepia' | 'dark';
+export type ThemeMode = 'paper' | 'sepia' | 'dark' | 'eink';
 
 export type ActiveTab = 'library' | 'papers' | 'calendar' | 'mail' | 'notebooks' | 'drive';
 
@@ -154,6 +154,21 @@ export interface DailyPaperSection {
   articles: DailyPaperArticle[];
 }
 
+export interface DailyPaperWeather {
+  location: string;
+  tempC: number;
+  highC: number;
+  lowC: number;
+  condition: string;
+}
+
+export interface DailyPaperMarketItem {
+  label: string;
+  value: string;
+  changePct?: string;
+  direction?: 'up' | 'down' | 'flat';
+}
+
 export interface DailyPaperEdition {
   id: string;
   dateKey: string;
@@ -163,6 +178,8 @@ export interface DailyPaperEdition {
   editionNumber: number;
   generatedAt: string;
   leadHeadline: string;
+  weather?: DailyPaperWeather;
+  markets?: DailyPaperMarketItem[];
   sections: DailyPaperSection[];
 }
 
@@ -215,4 +232,29 @@ export interface GmailMessageSummary {
 export interface GmailMessageDetail extends GmailMessageSummary {
   bodyText: string;
   attachments: GmailAttachment[];
+}
+
+export interface GoogleTaskItem {
+  id: string;
+  title: string;
+  notes?: string;
+  due?: string;
+  status: 'needsAction' | 'completed';
+  updated?: string;
+}
+
+export interface WorkspaceBackupPayload {
+  version: 1;
+  exportedAt: string;
+  notebooks: Notebook[];
+  paperNotes: DailyPaperUserNotes[];
+  bookMeta: Array<{
+    title: string;
+    driveFileId?: string;
+    folder?: string;
+    currentPage: number;
+    bookmarks: number[];
+    annotations: Record<number, PageAnnotation>;
+    updatedAt: number;
+  }>;
 }

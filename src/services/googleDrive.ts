@@ -1,4 +1,4 @@
-import { DriveFileItem, DriveFolderItem } from '../types';
+import { DriveFileItem, DriveFolderItem, WorkspaceBackupPayload } from '../types';
 import { clearAccessToken, fetchWorkspaceApi, getAccessToken, resolveClientId } from './googleAuth';
 
 let pickerLoaded = false;
@@ -325,4 +325,78 @@ export async function openGoogleDrivePdfPicker(options?: {
 
     builder.build().setVisible(true);
   });
+}
+
+const WORKSPACE_BACKUP_FILENAME = 'duet-scribe-workspace-sync.json';
+
+async function findWorkspaceBackupFile(): Promise<DriveFileItem | null> {
+  const params = new URLSearchParams({
+    q: `name = '${WORKSPACE_BACKUP_FILENAME}' and trashed = false`,
+    fields: 'files(id,name,mimeType,modifiedTime,size)',
+    orderBy: 'modifiedTime desc',
+    pageSize: '3',
+  });
+  const data = await fetchWorkspaceApi<{ files?: DriveFileItem[] }>(
+    `https://www.googleapis.com/drive/v3/files?${params.toString()}`,
+    {},
+    { interactive: true }
+  );
+  return data.files?.[0] || null;
+}
+
+export async function uploadWorkspaceBackupToDrive(
+  payload: WorkspaceBackupPayload
+): Promise<DriveFileItem> {
+  const token = await getAccessToken({ interactive: true });
+  const existing = await findWorkspaceBackupFile().catch(() => null);
+  const boundary = `duet_sync_${Date.now()}`;
+  const metadata = { name: WORKSPACE_BACKUP_FILENAME, mimeType: 'application/json' };
+  const jsonText = JSON.stringify(payload);
+
+  const body =
+    `--${boundary}\r\nContent-Type: application/json; charset=UTF-8\r\n\r\n${JSON.stringify(metadata)}\r\n` +
+    `--${boundary}\r\nContent-Type: application/json; charset=UTF-8\r\n\r\n${jsonText}\r\n` +
+    `--${boundary}--`;
+
+  const url = existing
+    ? `https://www.googleapis.com/upload/drive/v3/files/${encodeURIComponent(existing.id)}?uploadType=multipart&fields=id,name,mimeType,modifiedTime,size`
+    : 'https://www.googleapis.com/upload/drive/v3/files?uploadType=multipart&fields=id,name,mimeType,modifiedTime,size';
+
+  const res = await fetch(url, {
+    method: existing ? 'PATCH' : 'POST',
+    headers: {
+      Authorization: `Bearer ${token}`,
+      'Content-Type': `multipart/related; boundary=${boundary}`,
+    },
+    body,
+  });
+
+  if (res.status === 401) {
+    clearAccessToken();
+    throw new Error('401 Unauthorized: Google Drive session expired. Please authorize again.');
+  }
+  if (!res.ok) {
+    throw new Error(`Workspace backup failed (${res.status}): ${(await res.text()) || res.statusText}`);
+  }
+  return (await res.json()) as DriveFileItem;
+}
+
+export async function downloadWorkspaceBackupFromDrive(): Promise<WorkspaceBackupPayload | null> {
+  const existing = await findWorkspaceBackupFile();
+  if (!existing) return null;
+  const token = await getAccessToken({ interactive: true });
+  const res = await fetch(
+    `https://www.googleapis.com/drive/v3/files/${encodeURIComponent(existing.id)}?alt=media`,
+    {
+      headers: { Authorization: `Bearer ${token}` },
+    }
+  );
+  if (res.status === 401) {
+    clearAccessToken();
+    throw new Error('401 Unauthorized: Google Drive session expired. Please authorize again.');
+  }
+  if (!res.ok) {
+    throw new Error(`Could not download workspace backup (${res.status}).`);
+  }
+  return (await res.json()) as WorkspaceBackupPayload;
 }
