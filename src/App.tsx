@@ -36,11 +36,15 @@ import { PdfReaderView } from './components/PdfReaderView';
 import { NotebooksView } from './components/NotebooksView';
 import { DriveView } from './components/DriveView';
 import { DailyPapersView } from './components/DailyPapersView';
+import { CalendarView } from './components/CalendarView';
+import { MailView } from './components/MailView';
 import { ConfirmModal } from './components/ConfirmModal';
 import {
   BookOpen,
+  Calendar,
   Cloud,
   Download,
+  Mail,
   Moon,
   Newspaper,
   NotebookPen,
@@ -454,6 +458,34 @@ export function App() {
     requestSavePdfToDrive(`${nb.title}.pdf`, bytes, nb);
   };
 
+  const handleImportEmailPdfAttachment = async (filename: string, bytes: ArrayBuffer) => {
+    const meta = await extractPdfMetadataAndCover(bytes);
+    const now = Date.now();
+    const cleanTitle = filename.replace(/\.pdf$/i, '');
+    const book: PdfBook = {
+      id: `book_mail_${now}_${Math.random().toString(36).slice(2, 6)}`,
+      title: cleanTitle,
+      author: 'From Gmail',
+      folder: 'From Gmail',
+      source: 'local',
+      fileSize: bytes.byteLength,
+      pageCount: meta.pageCount,
+      currentPage: 1,
+      bookmarks: [],
+      annotations: {},
+      coverDataUrl: meta.coverDataUrl,
+      createdAt: now,
+      updatedAt: now,
+      lastOpenedAt: now,
+    };
+    await saveBookWithBytes(book, bytes);
+    setBooks((prev) => [book, ...prev]);
+    setActiveTab('library');
+    setActiveBookBytes(bytes);
+    setActiveBookId(book.id);
+    showToast(`Saved "${cleanTitle}" from Gmail onto your Library shelf.`);
+  };
+
   const requestCreateSendToFolder = (onCreated: (folder: DriveFolderItem) => void) => {
     setConfirmDialog({
       title: 'Create "Send to Duet Scribe" Folder',
@@ -555,6 +587,8 @@ export function App() {
                     icon: Newspaper,
                     badge: dailyFeed?.editions?.length || undefined,
                   },
+                  { id: 'calendar', label: 'Calendar', icon: Calendar },
+                  { id: 'mail', label: 'Mail', icon: Mail },
                   { id: 'notebooks', label: 'Notebooks', icon: NotebookPen, badge: notebooks.length },
                   { id: 'drive', label: 'Google Drive', icon: Cloud },
                 ] as Array<{
@@ -717,6 +751,17 @@ export function App() {
             onSavePaperToDrive={(filename, bytes) => requestSavePdfToDrive(filename, bytes)}
             onToast={showToast}
           />
+        ) : activeTab === 'calendar' ? (
+          <CalendarView
+            onRequestConfirm={setConfirmDialog}
+            onToast={showToast}
+          />
+        ) : activeTab === 'mail' ? (
+          <MailView
+            onRequestConfirm={setConfirmDialog}
+            onImportPdfAttachment={handleImportEmailPdfAttachment}
+            onToast={showToast}
+          />
         ) : activeTab === 'notebooks' ? (
           <NotebooksView
             notebooks={notebooks}
@@ -762,7 +807,7 @@ export function App() {
       {/* Mobile / Portrait Bottom Navigation Bar */}
       {!isFullscreenWorkspace && (
         <nav
-          className="flex items-center justify-around border-t px-2 py-2 sm:hidden"
+          className="flex items-center justify-around border-t px-1 py-2 sm:hidden"
           style={{
             backgroundColor: 'var(--bg-surface)',
             borderColor: 'var(--border-hairline)',
@@ -770,8 +815,10 @@ export function App() {
         >
           {(
             [
-              ['library', 'Library', BookOpen],
+              ['library', 'Shelf', BookOpen],
               ['papers', 'Papers', Newspaper],
+              ['calendar', 'Cal', Calendar],
+              ['mail', 'Mail', Mail],
               ['notebooks', 'Notes', NotebookPen],
               ['drive', 'Drive', Cloud],
             ] as Array<[ActiveTab, string, React.FC<{ className?: string }>]>
@@ -782,12 +829,12 @@ export function App() {
                 key={id}
                 type="button"
                 onClick={() => setActiveTab(id)}
-                className="flex flex-col items-center gap-0.5 rounded-xl px-4 py-1 text-[11px] font-medium"
+                className="flex flex-col items-center gap-0.5 rounded-xl px-2 py-1 text-[10px] font-medium"
                 style={{
                   color: active ? 'var(--text-primary)' : 'var(--text-muted)',
                 }}
               >
-                <Icon className="h-5 w-5" />
+                <Icon className="h-4 w-4" />
                 <span>{label}</span>
               </button>
             );

@@ -1,6 +1,6 @@
 export type ThemeMode = 'paper' | 'sepia' | 'dark';
 
-export type ActiveTab = 'library' | 'papers' | 'notebooks' | 'drive';
+export type ActiveTab = 'library' | 'papers' | 'calendar' | 'mail' | 'notebooks' | 'drive';
 
 export type WritingTool =
   | 'pen'
@@ -189,4 +189,30 @@ export interface CalendarEventItem {
   location?: string;
   description?: string;
   htmlLink?: string;
+}
+
+export interface GmailAttachment {
+  attachmentId: string;
+  filename: string;
+  mimeType: string;
+  size: number;
+}
+
+export interface GmailMessageSummary {
+  id: string;
+  threadId: string;
+  subject: string;
+  from: string;
+  to: string;
+  date: string;
+  snippet: string;
+  isUnread: boolean;
+  isStarred: boolean;
+  messageIdHeader?: string;
+  hasPdfAttachment: boolean;
+}
+
+export interface GmailMessageDetail extends GmailMessageSummary {
+  bodyText: string;
+  attachments: GmailAttachment[];
 }

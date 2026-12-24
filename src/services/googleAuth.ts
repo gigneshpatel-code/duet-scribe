@@ -58,12 +58,14 @@ declare global {
   }
 }
 
-// Scopes for Drive Send-to folder sync, Picker, saving notebooks/PDFs, and read-only Calendar diary.
+// Scopes for Drive Send-to/Picker/export, Calendar read/write, and Gmail read/send.
 export const SCOPES: string[] = [
   'https://www.googleapis.com/auth/drive.file',
   'https://www.googleapis.com/auth/drive.readonly',
   'https://www.googleapis.com/auth/drive.metadata.readonly',
-  'https://www.googleapis.com/auth/calendar.events.readonly',
+  'https://www.googleapis.com/auth/calendar.events',
+  'https://www.googleapis.com/auth/gmail.readonly',
+  'https://www.googleapis.com/auth/gmail.send',
 ];
 
 const PLACEHOLDER_CLIENT_ID = 'YOUR_CLIENT_ID.apps.googleusercontent.com';
