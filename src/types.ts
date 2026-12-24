@@ -82,6 +82,7 @@ export interface PdfBook {
   title: string;
   author: string;
   source: 'local' | 'drive' | 'starter';
+  folder?: string;
   driveFileId?: string;
   fileSize: number;
   pageCount: number;
@@ -101,6 +102,14 @@ export interface DriveFileItem {
   modifiedTime?: string;
   size?: string;
   webViewLink?: string;
+  parents?: string[];
+  parentId?: string;
+}
+
+export interface DriveFolderItem {
+  id: string;
+  name: string;
+  modifiedTime?: string;
 }
 
 export interface AppPreferences {

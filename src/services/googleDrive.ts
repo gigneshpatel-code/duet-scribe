@@ -1,4 +1,4 @@
-import { DriveFileItem } from '../types';
+import { DriveFileItem, DriveFolderItem } from '../types';
 import { clearAccessToken, fetchWorkspaceApi, getAccessToken, resolveClientId } from './googleAuth';
 
 let pickerLoaded = false;
@@ -16,7 +16,9 @@ function waitForGapi(timeoutMs = 6000): Promise<NonNullable<Window['gapi']>> {
         resolve(window.gapi);
       } else if (Date.now() - start > timeoutMs) {
         window.clearInterval(timer);
-        reject(new Error('Google Picker script did not finish loading. Refresh the page and try again.'));
+        reject(
+          new Error('Google Picker script did not finish loading. Refresh the page and try again.')
+        );
       }
     }, 150);
   });
@@ -33,26 +35,48 @@ async function ensurePickerLoaded(): Promise<void> {
   });
 }
 
+export async function listDriveFolders(
+  options: { interactive?: boolean } = { interactive: false }
+): Promise<DriveFolderItem[]> {
+  const params = new URLSearchParams({
+    q: "mimeType = 'application/vnd.google-apps.folder' and trashed = false",
+    fields: 'files(id,name,modifiedTime)',
+    orderBy: 'name',
+    pageSize: '60',
+  });
+
+  const data = await fetchWorkspaceApi<{ files?: DriveFolderItem[] }>(
+    `https://www.googleapis.com/drive/v3/files?${params.toString()}`,
+    {},
+    options
+  );
+  return data.files || [];
+}
+
 export async function listDrivePdfFiles(
   searchQuery = '',
-  options: { interactive?: boolean } = { interactive: false }
+  options: { interactive?: boolean; folderId?: string } = { interactive: false }
 ): Promise<DriveFileItem[]> {
   const escaped = searchQuery.trim().replace(/\\/g, '\\\\').replace(/'/g, "\\'");
   const qParts = ["mimeType = 'application/pdf'", 'trashed = false'];
+  if (options.folderId) {
+    const safeFolder = options.folderId.replace(/\\/g, '\\\\').replace(/'/g, "\\'");
+    qParts.push(`'${safeFolder}' in parents`);
+  }
   if (escaped) {
     qParts.push(`name contains '${escaped}'`);
   }
   const params = new URLSearchParams({
     q: qParts.join(' and '),
-    fields: 'files(id,name,mimeType,modifiedTime,size,webViewLink)',
+    fields: 'files(id,name,mimeType,modifiedTime,size,webViewLink,parents)',
     orderBy: 'modifiedTime desc',
-    pageSize: '40',
+    pageSize: '60',
   });
 
   const data = await fetchWorkspaceApi<{ files?: DriveFileItem[] }>(
     `https://www.googleapis.com/drive/v3/files?${params.toString()}`,
     {},
-    options
+    { interactive: options.interactive }
   );
   return data.files || [];
 }
@@ -73,7 +97,7 @@ export async function downloadDrivePdfBytes(fileId: string): Promise<ArrayBuffer
   }
   if (res.status === 403 || res.status === 404) {
     throw new Error(
-      'This PDF needs per-file permission. Use "Pick PDF from Google Drive" to select it directly so Duet Scribe can open it.'
+      'This PDF needs per-file permission. Use "Pick Multiple PDFs from Drive" to select one or more PDFs directly so Duet Scribe can open them.'
     );
   }
   if (!res.ok) {
@@ -89,9 +113,7 @@ export async function uploadPdfToDrive(
 ): Promise<DriveFileItem> {
   const token = await getAccessToken({ interactive: true });
   const boundary = `duet_scribe_${Date.now()}`;
-  const metadata = existingFileId
-    ? { name: filename, mimeType: 'application/pdf' }
-    : { name: filename, mimeType: 'application/pdf' };
+  const metadata = { name: filename, mimeType: 'application/pdf' };
 
   const encoder = new TextEncoder();
   const part1 = encoder.encode(
@@ -123,12 +145,17 @@ export async function uploadPdfToDrive(
     throw new Error('401 Unauthorized: Google Drive session expired. Please authorize again.');
   }
   if (!res.ok) {
-    throw new Error(`Google Drive upload failed (${res.status}): ${(await res.text()) || res.statusText}`);
+    throw new Error(
+      `Google Drive upload failed (${res.status}): ${(await res.text()) || res.statusText}`
+    );
   }
   return (await res.json()) as DriveFileItem;
 }
 
-export async function openGoogleDrivePdfPicker(): Promise<DriveFileItem | null> {
+export async function openGoogleDrivePdfPicker(options?: {
+  parentFolderId?: string;
+  folderName?: string;
+}): Promise<DriveFileItem[]> {
   const accessToken = await getAccessToken({ interactive: true });
   await ensurePickerLoaded();
 
@@ -143,15 +170,31 @@ export async function openGoogleDrivePdfPicker(): Promise<DriveFileItem | null> 
         ? window.location.ancestorOrigins[window.location.ancestorOrigins.length - 1]
         : window.location.origin;
 
-    const pdfView = new pickerApi.DocsView(pickerApi.ViewId.DOCS);
-    pdfView.setMimeTypes('application/pdf');
-    pdfView.setIncludeFolders(true);
+    // View 1: Folders + PDFs (opens directly inside the selected folder if provided)
+    const folderView = new pickerApi.DocsView(pickerApi.ViewId.DOCS);
+    folderView.setMimeTypes('application/pdf');
+    folderView.setIncludeFolders(true);
+    folderView.setSelectFolderEnabled(false);
+    if (options?.parentFolderId) {
+      folderView.setParent(options.parentFolderId);
+    }
+
+    // View 2: Flat all-PDFs search across Drive
+    const allPdfsView = new pickerApi.DocsView(pickerApi.ViewId.DOCS);
+    allPdfsView.setMimeTypes('application/pdf');
+    allPdfsView.setIncludeFolders(false);
 
     const builder = new pickerApi.PickerBuilder();
-    builder.addView(pdfView);
+    builder.enableFeature(pickerApi.Feature.MULTISELECT_ENABLED);
+    builder.addView(folderView);
+    builder.addView(allPdfsView);
     builder.setOAuthToken(accessToken);
     builder.setOrigin(pickerOrigin);
-    builder.setTitle('Choose a PDF book from Google Drive');
+    builder.setTitle(
+      options?.folderName
+        ? `Select PDFs from "${options.folderName}" (multi-select enabled)`
+        : 'Select one or more PDF books from Google Drive'
+    );
 
     const apiKey = import.meta.env?.VITE_GOOGLE_API_KEY;
     if (apiKey && apiKey.trim()) {
@@ -166,15 +209,21 @@ export async function openGoogleDrivePdfPicker(): Promise<DriveFileItem | null> 
 
     builder.setCallback((data) => {
       if (data.action === pickerApi.Action.PICKED && data.docs && data.docs.length > 0) {
-        const doc = data.docs[0];
-        resolve({
-          id: doc.id,
-          name: doc.name,
-          mimeType: doc.mimeType || 'application/pdf',
-          size: doc.sizeBytes ? String(doc.sizeBytes) : undefined,
-        });
+        const pickedPdfs = data.docs
+          .filter(
+            (doc) =>
+              doc.mimeType === 'application/pdf' || doc.name.toLowerCase().endsWith('.pdf')
+          )
+          .map((doc) => ({
+            id: doc.id,
+            name: doc.name,
+            mimeType: doc.mimeType || 'application/pdf',
+            size: doc.sizeBytes ? String(doc.sizeBytes) : undefined,
+            parentId: doc.parentId,
+          }));
+        resolve(pickedPdfs);
       } else if (data.action === pickerApi.Action.CANCEL) {
-        resolve(null);
+        resolve([]);
       }
     });
 

@@ -263,7 +263,11 @@ export function App() {
     }
   };
 
-  const handleImportDrivePdf = async (file: DriveFileItem, bytes: ArrayBuffer) => {
+  const handleImportDrivePdf = async (
+    file: DriveFileItem,
+    bytes: ArrayBuffer,
+    options: { folderName?: string; openAfter?: boolean } = { openAfter: true }
+  ) => {
     const meta = await extractPdfMetadataAndCover(bytes);
     const now = Date.now();
     const cleanTitle = file.name.replace(/\.pdf$/i, '');
@@ -273,6 +277,7 @@ export function App() {
       ? {
           ...existing,
           title: cleanTitle,
+          folder: options.folderName || existing.folder,
           fileSize: bytes.byteLength,
           pageCount: meta.pageCount,
           coverDataUrl: meta.coverDataUrl || existing.coverDataUrl,
@@ -282,7 +287,8 @@ export function App() {
       : {
           id: `book_drive_${now}_${Math.random().toString(36).slice(2, 6)}`,
           title: cleanTitle,
-          author: 'Google Drive',
+          author: options.folderName || 'Google Drive',
+          folder: options.folderName,
           source: 'drive',
           driveFileId: file.id,
           fileSize: bytes.byteLength,
@@ -301,10 +307,23 @@ export function App() {
       const filtered = prev.filter((b) => b.id !== book.id);
       return [book, ...filtered];
     });
+    if (options.openAfter !== false) {
+      setActiveTab('library');
+      setActiveBookBytes(bytes);
+      setActiveBookId(book.id);
+      showToast(`Opened "${cleanTitle}" from Google Drive.`);
+    }
+  };
+
+  const handleBatchImportComplete = (count: number, folderName?: string) => {
+    setActiveBookId(null);
+    setActiveBookBytes(null);
     setActiveTab('library');
-    setActiveBookBytes(bytes);
-    setActiveBookId(book.id);
-    showToast(`Opened "${cleanTitle}" from Google Drive.`);
+    showToast(
+      folderName
+        ? `Added ${count} PDF ${count === 1 ? 'book' : 'books'} from "${folderName}" to your shelf.`
+        : `Added ${count} PDF ${count === 1 ? 'book' : 'books'} from Google Drive to your shelf.`
+    );
   };
 
   const requestDeleteBook = (book: PdfBook) => {
@@ -619,6 +638,7 @@ export function App() {
             savedClientId={prefs.googleClientId}
             onSaveClientId={(clientId) => updatePrefs({ googleClientId: clientId })}
             onImportDrivePdf={handleImportDrivePdf}
+            onBatchImportComplete={handleBatchImportComplete}
             onExportNotebookToDrive={handleExportNotebookFromDriveTab}
             onToast={showToast}
           />

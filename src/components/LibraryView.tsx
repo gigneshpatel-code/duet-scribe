@@ -47,9 +47,14 @@ export const LibraryView: React.FC<LibraryViewProps> = ({
   const fileInputRef = useRef<HTMLInputElement | null>(null);
   const [search, setSearch] = useState('');
   const [filter, setFilter] = useState<FilterMode>('all');
+  const [selectedFolder, setSelectedFolder] = useState<string>('all');
   const [viewMode, setViewMode] = useState<'grid' | 'list'>('grid');
   const [isDragging, setIsDragging] = useState(false);
   const [importing, setImporting] = useState(false);
+
+  const folders = Array.from(
+    new Set(books.map((b) => b.folder?.trim()).filter((f): f is string => Boolean(f)))
+  ).sort((a, b) => a.localeCompare(b));
 
   const handleFiles = async (files: FileList | File[] | null) => {
     if (!files || files.length === 0) return;
@@ -63,9 +68,15 @@ export const LibraryView: React.FC<LibraryViewProps> = ({
 
   const filteredBooks = books.filter((b) => {
     const q = search.trim().toLowerCase();
-    if (q && !b.title.toLowerCase().includes(q) && !b.author.toLowerCase().includes(q)) {
+    if (
+      q &&
+      !b.title.toLowerCase().includes(q) &&
+      !b.author.toLowerCase().includes(q) &&
+      !(b.folder && b.folder.toLowerCase().includes(q))
+    ) {
       return false;
     }
+    if (selectedFolder !== 'all' && b.folder !== selectedFolder) return false;
     if (filter === 'annotated') return countBookAnnotations(b) > 0 || b.bookmarks.length > 0;
     if (filter === 'drive') return b.source === 'drive';
     if (filter === 'local') return b.source === 'local' || b.source === 'starter';
@@ -227,6 +238,43 @@ export const LibraryView: React.FC<LibraryViewProps> = ({
             </div>
           </div>
         </div>
+
+        {/* Folder / Collection shelves (shown when books have Drive folders) */}
+        {folders.length > 0 && (
+          <div className="mt-3 flex flex-wrap items-center gap-1.5 border-t pt-3" style={{ borderColor: 'var(--border-hairline)' }}>
+            <span className="mr-1 text-[11px] font-medium" style={{ color: 'var(--text-muted)' }}>
+              Folders:
+            </span>
+            <button
+              type="button"
+              onClick={() => setSelectedFolder('all')}
+              className="rounded-full px-3 py-1 text-[11px] font-medium transition"
+              style={{
+                backgroundColor: selectedFolder === 'all' ? 'var(--accent-warm)' : 'var(--bg-subtle)',
+                color: selectedFolder === 'all' ? '#FFFFFF' : 'var(--text-secondary)',
+              }}
+            >
+              All Folders
+            </button>
+            {folders.map((folderName) => {
+              const active = selectedFolder === folderName;
+              return (
+                <button
+                  key={folderName}
+                  type="button"
+                  onClick={() => setSelectedFolder(folderName)}
+                  className="rounded-full px-3 py-1 text-[11px] font-medium transition"
+                  style={{
+                    backgroundColor: active ? 'var(--accent-warm)' : 'var(--bg-subtle)',
+                    color: active ? '#FFFFFF' : 'var(--text-secondary)',
+                  }}
+                >
+                  {folderName}
+                </button>
+              );
+            })}
+          </div>
+        )}
       </div>
 
       {/* Drag & drop overlay */}

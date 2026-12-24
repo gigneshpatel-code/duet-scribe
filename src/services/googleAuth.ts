@@ -25,10 +25,12 @@ declare global {
           setMimeTypes: (mimeTypes: string) => unknown;
           setIncludeFolders: (include: boolean) => unknown;
           setSelectFolderEnabled: (enable: boolean) => unknown;
+          setParent: (parentId: string) => unknown;
           setMode: (mode: string) => unknown;
         };
         PickerBuilder: new () => {
           addView: (view: unknown) => unknown;
+          enableFeature: (feature: string) => unknown;
           setOAuthToken: (token: string) => unknown;
           setDeveloperKey: (key: string) => unknown;
           setAppId: (appId: string) => unknown;
@@ -37,7 +39,13 @@ declare global {
           setCallback: (
             cb: (data: {
               action: string;
-              docs?: Array<{ id: string; name: string; mimeType: string; sizeBytes?: number }>;
+              docs?: Array<{
+                id: string;
+                name: string;
+                mimeType: string;
+                sizeBytes?: number;
+                parentId?: string;
+              }>;
             }) => void
           ) => unknown;
           build: () => { setVisible: (visible: boolean) => void };
