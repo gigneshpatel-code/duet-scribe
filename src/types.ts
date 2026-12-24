@@ -19,6 +19,7 @@ export type PaperTemplate =
   | 'grid'
   | 'cornell'
   | 'planner'
+  | 'daily-journal'
   | 'music';
 
 export interface StrokePoint {
@@ -57,9 +58,21 @@ export interface PageAnnotation {
   notes: StickyNote[];
 }
 
+export interface NotebookPageClip {
+  title: string;
+  source: string;
+  subtitle?: string;
+  body: string;
+  url?: string;
+  accent?: 'crimson' | 'amber' | 'sage';
+}
+
 export interface NotebookPage {
   id: string;
   template: PaperTemplate;
+  dateKey?: string;
+  heading?: string;
+  clipping?: NotebookPageClip;
   strokes: InkStroke[];
   notes: StickyNote[];
 }

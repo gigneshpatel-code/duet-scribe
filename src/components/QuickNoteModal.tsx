@@ -23,9 +23,35 @@ export const QuickNoteModal: React.FC<QuickNoteModalProps> = ({
   const wrapRef = useRef<HTMLDivElement | null>(null);
   const [dims, setDims] = useState({ width: 560, height: 380 });
   const [strokes, setStrokes] = useState<InkStroke[]>([]);
+  const [undoStack, setUndoStack] = useState<InkStroke[][]>([]);
+  const [redoStack, setRedoStack] = useState<InkStroke[][]>([]);
   const [notes, setNotes] = useState<StickyNote[]>([]);
   const [label, setLabel] = useState('');
   const [tool, setTool] = useState<WritingTool>('pen');
+
+  const handleStrokesChange = (next: InkStroke[], recordUndo = true) => {
+    if (recordUndo) {
+      setUndoStack((prev) => [...prev.slice(-24), strokes]);
+      setRedoStack([]);
+    }
+    setStrokes(next);
+  };
+
+  const handleUndo = () => {
+    if (!undoStack.length) return;
+    const prev = undoStack[undoStack.length - 1];
+    setUndoStack((s) => s.slice(0, -1));
+    setRedoStack((r) => [...r, strokes]);
+    handleStrokesChange(prev, false);
+  };
+
+  const handleRedo = () => {
+    if (!redoStack.length) return;
+    const next = redoStack[redoStack.length - 1];
+    setRedoStack((s) => s.slice(0, -1));
+    setUndoStack((u) => [...u, strokes]);
+    handleStrokesChange(next, false);
+  };
 
   useEffect(() => {
     if (!open) return;
@@ -59,6 +85,8 @@ export const QuickNoteModal: React.FC<QuickNoteModalProps> = ({
   const handleSave = () => {
     onSavePage(strokes, notes, label.trim());
     setStrokes([]);
+    setUndoStack([]);
+    setRedoStack([]);
     setNotes([]);
     setLabel('');
     onClose();
@@ -84,7 +112,7 @@ export const QuickNoteModal: React.FC<QuickNoteModalProps> = ({
           <div>
             <h2 className="font-serif-scribe text-xl font-semibold">Quick Note</h2>
             <p className="text-[11px]" style={{ color: 'var(--text-muted)' }}>
-              Jot with your USI stylus or touch — saves directly into your Quick Scratchpad notebook
+              Jot with your USI stylus or touch — 2-finger tap to undo, hold at end of stroke for a straight line
             </p>
           </div>
           <div className="flex items-center gap-1.5">
@@ -116,7 +144,7 @@ export const QuickNoteModal: React.FC<QuickNoteModalProps> = ({
             </button>
             <button
               type="button"
-              onClick={() => setStrokes([])}
+              onClick={() => handleStrokesChange([])}
               className="rounded-lg border p-2 hover:bg-red-500/10"
               style={{ borderColor: 'var(--border-hairline)' }}
               aria-label="Clear scratchpad"
@@ -163,8 +191,10 @@ export const QuickNoteModal: React.FC<QuickNoteModalProps> = ({
             highlightColor="#F5C84B"
             strokeSize={3.5}
             stylusOnly={stylusOnly}
-            onStrokesChange={setStrokes}
+            onStrokesChange={(next) => handleStrokesChange(next)}
             onNotesChange={setNotes}
+            onUndo={handleUndo}
+            onRedo={handleRedo}
           />
         </div>
 

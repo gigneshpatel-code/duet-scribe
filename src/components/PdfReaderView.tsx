@@ -23,7 +23,10 @@ import {
   ChevronRight,
   CloudUpload,
   Columns2,
+  Copy,
   Download,
+  FilePlus2,
+  Highlighter,
   Loader2,
   NotebookTabs,
   SplitSquareHorizontal,
@@ -64,6 +67,8 @@ interface PageSurfaceProps {
   stylusOnly: boolean;
   onStrokesChange: (next: InkStroke[]) => void;
   onNotesChange: (next: StickyNote[]) => void;
+  onUndo: () => void;
+  onRedo: () => void;
 }
 
 const PdfPageSurface: React.FC<PageSurfaceProps> = ({
@@ -80,6 +85,8 @@ const PdfPageSurface: React.FC<PageSurfaceProps> = ({
   stylusOnly,
   onStrokesChange,
   onNotesChange,
+  onUndo,
+  onRedo,
 }) => {
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const [dims, setDims] = useState<{ width: number; height: number }>({
@@ -180,6 +187,8 @@ const PdfPageSurface: React.FC<PageSurfaceProps> = ({
         stylusOnly={stylusOnly}
         onStrokesChange={onStrokesChange}
         onNotesChange={onNotesChange}
+        onUndo={onUndo}
+        onRedo={onRedo}
       />
       <div
         className="pointer-events-none absolute right-2.5 bottom-2 rounded-full px-2 py-0.5 text-[10px] font-medium"
@@ -312,31 +321,40 @@ export const PdfReaderView: React.FC<PdfReaderViewProps> = ({
     [onUpdateBook]
   );
 
-  const handleUndo = useCallback(() => {
-    const stack = undoStacks[currentPage] || [];
-    if (stack.length === 0) return;
-    const prevStrokes = stack[stack.length - 1];
-    const currentStrokes = bookRef.current.annotations[currentPage]?.strokes || [];
-    setUndoStacks((u) => ({ ...u, [currentPage]: stack.slice(0, -1) }));
-    setRedoStacks((r) => ({
-      ...r,
-      [currentPage]: [...(r[currentPage] || []), currentStrokes],
-    }));
-    updatePageStrokes(currentPage, prevStrokes, false);
-  }, [currentPage, undoStacks, updatePageStrokes]);
+  const handleUndoForPage = useCallback(
+    (pageNum: number) => {
+      const stack = undoStacks[pageNum] || [];
+      if (stack.length === 0) return;
+      const prevStrokes = stack[stack.length - 1];
+      const currentStrokes = bookRef.current.annotations[pageNum]?.strokes || [];
+      setUndoStacks((u) => ({ ...u, [pageNum]: stack.slice(0, -1) }));
+      setRedoStacks((r) => ({
+        ...r,
+        [pageNum]: [...(r[pageNum] || []), currentStrokes],
+      }));
+      updatePageStrokes(pageNum, prevStrokes, false);
+    },
+    [undoStacks, updatePageStrokes]
+  );
 
-  const handleRedo = useCallback(() => {
-    const stack = redoStacks[currentPage] || [];
-    if (stack.length === 0) return;
-    const nextStrokes = stack[stack.length - 1];
-    const currentStrokes = bookRef.current.annotations[currentPage]?.strokes || [];
-    setRedoStacks((r) => ({ ...r, [currentPage]: stack.slice(0, -1) }));
-    setUndoStacks((u) => ({
-      ...u,
-      [currentPage]: [...(u[currentPage] || []), currentStrokes],
-    }));
-    updatePageStrokes(currentPage, nextStrokes, false);
-  }, [currentPage, redoStacks, updatePageStrokes]);
+  const handleRedoForPage = useCallback(
+    (pageNum: number) => {
+      const stack = redoStacks[pageNum] || [];
+      if (stack.length === 0) return;
+      const nextStrokes = stack[stack.length - 1];
+      const currentStrokes = bookRef.current.annotations[pageNum]?.strokes || [];
+      setRedoStacks((r) => ({ ...r, [pageNum]: stack.slice(0, -1) }));
+      setUndoStacks((u) => ({
+        ...u,
+        [pageNum]: [...(u[pageNum] || []), currentStrokes],
+      }));
+      updatePageStrokes(pageNum, nextStrokes, false);
+    },
+    [redoStacks, updatePageStrokes]
+  );
+
+  const handleUndo = useCallback(() => handleUndoForPage(currentPage), [currentPage, handleUndoForPage]);
+  const handleRedo = useCallback(() => handleRedoForPage(currentPage), [currentPage, handleRedoForPage]);
 
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
@@ -407,10 +425,83 @@ export const PdfReaderView: React.FC<PdfReaderViewProps> = ({
     )
     .sort((a, b) => a.page - b.page);
 
-  const annotatedPageNumbers = Object.entries(book.annotations || {})
-    .filter(([, ann]) => (ann.strokes?.length || 0) > 0 || (ann.notes?.length || 0) > 0)
-    .map(([pg]) => Number(pg))
-    .sort((a, b) => a - b);
+  const annotatedPagesInfo = Object.entries(book.annotations || {})
+    .map(([pg, ann]) => {
+      const highlights = (ann.strokes || []).filter((s) => s.tool === 'highlighter').length;
+      const penMarks = (ann.strokes || []).filter((s) => s.tool !== 'highlighter').length;
+      const noteCount = (ann.notes || []).length;
+      return { page: Number(pg), highlights, penMarks, noteCount };
+    })
+    .filter((p) => p.highlights > 0 || p.penMarks > 0 || p.noteCount > 0)
+    .sort((a, b) => a.page - b.page);
+
+  const buildHighlightsDigestText = (): string => {
+    const lines: string[] = [];
+    if (book.bookmarks.length > 0) {
+      lines.push(`Bookmarked Pages: ${book.bookmarks.map((p) => `p. ${p}`).join(', ')}`);
+      lines.push('');
+    }
+    if (allStickyNotes.length > 0) {
+      allStickyNotes.forEach(({ page, note }) => {
+        if (note.text.trim()) {
+          lines.push(`• Page ${page}: ${note.text.trim()}`);
+        }
+      });
+    }
+    if (annotatedPagesInfo.length > 0 && lines.length === 0) {
+      lines.push(
+        `Highlighted & annotated pages: ${annotatedPagesInfo.map((p) => `p. ${p.page}`).join(', ')}`
+      );
+    }
+    return lines.join('\n') || 'No sticky notes or bookmarks recorded yet.';
+  };
+
+  const handleCopyHighlightsMarkdown = async () => {
+    const md = [
+      `# ${book.title} — Reading Highlights`,
+      book.author ? `*${book.author}*` : '',
+      '',
+      buildHighlightsDigestText(),
+    ]
+      .filter((l, i) => i !== 1 || l !== '')
+      .join('\n');
+    try {
+      await navigator.clipboard.writeText(md);
+      onToast('Copied highlights digest as Markdown.');
+    } catch {
+      onToast('Could not copy to clipboard.');
+    }
+  };
+
+  const handleExportDigestToNotebook = () => {
+    const nb = linkedNotebook || onEnsureBookNotebook(book);
+    const now = Date.now();
+    const digestPage = {
+      id: `pg_digest_${now}`,
+      template: 'lined' as const,
+      heading: `Highlights — ${book.title}`,
+      clipping: {
+        title: `${book.title} — Highlights Digest`,
+        source: 'READING HIGHLIGHTS',
+        subtitle: `${allStickyNotes.length} notes · ${book.bookmarks.length} bookmarks · ${annotatedPagesInfo.length} annotated pages`,
+        body: buildHighlightsDigestText(),
+        accent: 'amber' as const,
+      },
+      strokes: [],
+      notes: [],
+    };
+    const nextPages = [...nb.pages, digestPage];
+    onUpdateNotebook({
+      ...nb,
+      pages: nextPages,
+      currentPageIndex: nextPages.length - 1,
+      updatedAt: now,
+    });
+    setSpreadMode(false);
+    setSplitNotes(true);
+    setShowDrawer(false);
+    onToast(`Exported highlights digest into "${nb.title}".`);
+  };
 
   return (
     <div className="relative flex h-full flex-col overflow-hidden">
@@ -530,12 +621,12 @@ export const PdfReaderView: React.FC<PdfReaderViewProps> = ({
             <span className="hidden lg:inline">Split Notes</span>
           </button>
 
-          {/* Notes & Bookmarks Drawer */}
+          {/* Highlights, Notes & Bookmarks Drawer */}
           <button
             type="button"
             onClick={() => setShowDrawer((d) => !d)}
-            title="Notes & Bookmarks"
-            aria-label="Open notes and bookmarks"
+            title="Highlights, Notes & Bookmarks"
+            aria-label="Open highlights, notes and bookmarks"
             className="inline-flex items-center gap-1.5 rounded-xl border px-2.5 py-2 text-xs font-medium transition hover:bg-black/5"
             style={{
               borderColor: 'var(--border-hairline)',
@@ -543,7 +634,7 @@ export const PdfReaderView: React.FC<PdfReaderViewProps> = ({
             }}
           >
             <NotebookTabs className="h-4 w-4" />
-            <span className="hidden md:inline">Margin Notes</span>
+            <span className="hidden md:inline">Highlights</span>
           </button>
 
           {/* Download annotated PDF */}
@@ -619,6 +710,8 @@ export const PdfReaderView: React.FC<PdfReaderViewProps> = ({
                     stylusOnly={stylusOnly}
                     onStrokesChange={(next) => updatePageStrokes(pg, next)}
                     onNotesChange={(next) => updatePageNotes(pg, next)}
+                    onUndo={() => handleUndoForPage(pg)}
+                    onRedo={() => handleRedoForPage(pg)}
                   />
                 );
               })}
@@ -711,7 +804,7 @@ export const PdfReaderView: React.FC<PdfReaderViewProps> = ({
         </button>
       </footer>
 
-      {/* Margin Notes & Bookmarks Drawer */}
+      {/* Highlights, Margin Notes & Bookmarks Drawer */}
       {showDrawer && (
         <aside
           className="fixed top-14 right-0 bottom-12 z-30 flex w-80 max-w-[90vw] flex-col border-l shadow-2xl"
@@ -724,7 +817,14 @@ export const PdfReaderView: React.FC<PdfReaderViewProps> = ({
             className="flex items-center justify-between border-b px-4 py-3"
             style={{ borderColor: 'var(--border-hairline)' }}
           >
-            <h2 className="font-serif-scribe text-lg font-medium">Notes &amp; Bookmarks</h2>
+            <div>
+              <h2 className="font-serif-scribe text-lg font-medium leading-none">
+                Highlights &amp; Notes
+              </h2>
+              <p className="mt-1 text-[11px]" style={{ color: 'var(--text-muted)' }}>
+                {allStickyNotes.length} notes · {book.bookmarks.length} bookmarks
+              </p>
+            </div>
             <button
               type="button"
               onClick={() => setShowDrawer(false)}
@@ -775,56 +875,109 @@ export const PdfReaderView: React.FC<PdfReaderViewProps> = ({
                 </p>
               ) : (
                 <div className="mt-2 space-y-2">
-                  {allStickyNotes.map(({ page, note }) => (
-                    <button
-                      key={note.id}
-                      type="button"
-                      onClick={() => goToPage(page)}
-                      className="block w-full rounded-xl border p-3 text-left transition hover:opacity-85"
-                      style={{
-                        borderColor: 'var(--border-hairline)',
-                        backgroundColor: 'var(--bg-surface)',
-                      }}
-                    >
-                      <div className="text-[11px] font-semibold" style={{ color: 'var(--accent-warm)' }}>
-                        Page {page}
-                      </div>
-                      <p className="mt-1 line-clamp-3 text-xs leading-relaxed">
-                        {note.text || '(Empty note)'}
-                      </p>
-                    </button>
-                  ))}
+                  {allStickyNotes.map(({ page, note }) => {
+                    const dotColor =
+                      note.color === 'sage'
+                        ? '#4F8A56'
+                        : note.color === 'sky'
+                          ? '#3E7BB8'
+                          : note.color === 'rose'
+                            ? '#B85160'
+                            : '#C6922B';
+                    return (
+                      <button
+                        key={note.id}
+                        type="button"
+                        onClick={() => goToPage(page)}
+                        className="block w-full rounded-xl border p-3 text-left transition hover:opacity-85"
+                        style={{
+                          borderColor: 'var(--border-hairline)',
+                          backgroundColor: 'var(--bg-surface)',
+                        }}
+                      >
+                        <div className="flex items-center gap-1.5 text-[11px] font-semibold" style={{ color: 'var(--accent-warm)' }}>
+                          <span
+                            className="h-2 w-2 rounded-full"
+                            style={{ backgroundColor: dotColor }}
+                          />
+                          <span>Page {page}</span>
+                        </div>
+                        <p className="mt-1 line-clamp-3 text-xs leading-relaxed">
+                          {note.text || '(Empty note)'}
+                        </p>
+                      </button>
+                    );
+                  })}
                 </div>
               )}
             </div>
 
             <div>
               <h3 className="text-[11px] font-semibold tracking-wider uppercase" style={{ color: 'var(--text-muted)' }}>
-                Annotated Pages ({annotatedPageNumbers.length})
+                Highlighted &amp; Marked Pages ({annotatedPagesInfo.length})
               </h3>
-              {annotatedPageNumbers.length === 0 ? (
+              {annotatedPagesInfo.length === 0 ? (
                 <p className="mt-1.5 text-xs" style={{ color: 'var(--text-secondary)' }}>
-                  No handwritten ink on this book yet.
+                  No handwritten ink or highlights on this book yet.
                 </p>
               ) : (
-                <div className="mt-2 flex flex-wrap gap-1.5">
-                  {annotatedPageNumbers.map((pg) => (
+                <div className="mt-2 space-y-1.5">
+                  {annotatedPagesInfo.map((info) => (
                     <button
-                      key={pg}
+                      key={info.page}
                       type="button"
-                      onClick={() => goToPage(pg)}
-                      className="rounded-lg border px-2.5 py-1 text-xs font-medium"
+                      onClick={() => goToPage(info.page)}
+                      className="flex w-full items-center justify-between rounded-xl border px-3 py-2 text-xs transition hover:bg-black/5"
                       style={{
                         borderColor: 'var(--border-hairline)',
                         backgroundColor: 'var(--bg-surface)',
                       }}
                     >
-                      Page {pg}
+                      <span className="font-medium">Page {info.page}</span>
+                      <span className="inline-flex items-center gap-2 text-[11px]" style={{ color: 'var(--text-muted)' }}>
+                        {info.highlights > 0 && (
+                          <span className="inline-flex items-center gap-0.5">
+                            <Highlighter className="h-3 w-3 text-amber-600" />
+                            {info.highlights}
+                          </span>
+                        )}
+                        {info.penMarks > 0 && <span>{info.penMarks} ink</span>}
+                        {info.noteCount > 0 && <span>{info.noteCount} notes</span>}
+                      </span>
                     </button>
                   ))}
                 </div>
               )}
             </div>
+          </div>
+
+          {/* Export Highlights Footer */}
+          <div
+            className="flex items-center gap-2 border-t p-3"
+            style={{ borderColor: 'var(--border-hairline)' }}
+          >
+            <button
+              type="button"
+              onClick={handleExportDigestToNotebook}
+              className="inline-flex flex-1 items-center justify-center gap-1.5 rounded-xl px-3 py-2 text-xs font-medium transition hover:opacity-90"
+              style={{
+                backgroundColor: 'var(--accent)',
+                color: 'var(--accent-contrast)',
+              }}
+            >
+              <FilePlus2 className="h-3.5 w-3.5" />
+              <span>Export to Notebook</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => void handleCopyHighlightsMarkdown()}
+              title="Copy Highlights as Markdown"
+              aria-label="Copy highlights as Markdown"
+              className="inline-flex items-center justify-center rounded-xl border p-2 transition hover:bg-black/5"
+              style={{ borderColor: 'var(--border-hairline)' }}
+            >
+              <Copy className="h-3.5 w-3.5" />
+            </button>
           </div>
         </aside>
       )}

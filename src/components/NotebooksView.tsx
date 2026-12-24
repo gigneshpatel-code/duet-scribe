@@ -23,6 +23,8 @@ import {
   CloudUpload,
   CopyPlus,
   Download,
+  ExternalLink,
+  Feather,
   FilePlus2,
   FolderOpen,
   LayoutTemplate,
@@ -39,6 +41,7 @@ const TEMPLATES: Array<{ id: PaperTemplate; name: string; desc: string }> = [
   { id: 'grid', name: 'Square Grid', desc: 'Engineering, math & wireframes' },
   { id: 'cornell', name: 'Cornell Notes', desc: 'Cues, detailed notes & summary' },
   { id: 'planner', name: 'Daily Planner', desc: 'Priorities checklist & schedule' },
+  { id: 'daily-journal', name: 'Daily Journal', desc: 'Top 3 priorities, notes & evening reflection' },
   { id: 'blank', name: 'Blank Paper', desc: 'Open canvas for sketching' },
   { id: 'music', name: 'Music Staff', desc: 'Five-line staves for notation' },
 ];
@@ -60,6 +63,7 @@ interface NotebooksViewProps {
   stylusOnly: boolean;
   toolbarSide: 'left' | 'right';
   onSelectNotebook: (id: string | null) => void;
+  onOpenTodaysPage: () => void;
   onCreateNotebook: (nb: Notebook) => void;
   onUpdateNotebook: (nb: Notebook) => void;
   onDeleteNotebook: (nb: Notebook) => void;
@@ -76,6 +80,7 @@ export const NotebooksView: React.FC<NotebooksViewProps> = ({
   stylusOnly,
   toolbarSide,
   onSelectNotebook,
+  onOpenTodaysPage,
   onCreateNotebook,
   onUpdateNotebook,
   onDeleteNotebook,
@@ -160,18 +165,34 @@ export const NotebooksView: React.FC<NotebooksViewProps> = ({
               Digital paper with templates, USI pen pressure &amp; PDF export
             </p>
           </div>
-          <button
-            type="button"
-            onClick={() => setShowCreateModal(true)}
-            className="inline-flex items-center gap-2 rounded-xl px-4 py-2 text-sm font-medium shadow-sm transition hover:opacity-90"
-            style={{
-              backgroundColor: 'var(--accent)',
-              color: 'var(--accent-contrast)',
-            }}
-          >
-            <Plus className="h-4 w-4" />
-            <span>New Notebook</span>
-          </button>
+          <div className="flex flex-wrap items-center gap-2">
+            <button
+              type="button"
+              onClick={onOpenTodaysPage}
+              className="inline-flex items-center gap-2 rounded-xl border px-3.5 py-2 text-sm font-medium transition hover:bg-black/5"
+              style={{
+                borderColor: 'var(--border-hairline)',
+                backgroundColor: 'var(--bg-elevated)',
+                color: 'var(--text-primary)',
+              }}
+            >
+              <Feather className="h-4 w-4" style={{ color: 'var(--accent-warm)' }} />
+              <span>Today&rsquo;s Page</span>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => setShowCreateModal(true)}
+              className="inline-flex items-center gap-2 rounded-xl px-4 py-2 text-sm font-medium shadow-sm transition hover:opacity-90"
+              style={{
+                backgroundColor: 'var(--accent)',
+                color: 'var(--accent-contrast)',
+              }}
+            >
+              <Plus className="h-4 w-4" />
+              <span>New Notebook</span>
+            </button>
+          </div>
         </div>
 
         <div className="mt-4 flex flex-wrap gap-1.5">
@@ -533,9 +554,12 @@ const NotebookEditor: React.FC<NotebookEditorProps> = ({
     if (!ctx) return;
     ctx.save();
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
-    drawPaperTemplate(ctx, pageSize.width, pageSize.height, currentPage.template, theme);
+    drawPaperTemplate(ctx, pageSize.width, pageSize.height, currentPage.template, theme, {
+      heading: currentPage.heading,
+      clipping: currentPage.clipping,
+    });
     ctx.restore();
-  }, [currentPage.template, pageSize.height, pageSize.width, theme]);
+  }, [currentPage.clipping, currentPage.heading, currentPage.template, pageSize.height, pageSize.width, theme]);
 
   const mutateCurrentPage = useCallback(
     (updater: (pg: NotebookPage) => NotebookPage) => {
@@ -834,6 +858,8 @@ const NotebookEditor: React.FC<NotebookEditorProps> = ({
               onNotesChange={(next: StickyNote[]) =>
                 mutateCurrentPage((pg) => ({ ...pg, notes: next }))
               }
+              onUndo={handleUndo}
+              onRedo={handleRedo}
             />
           </div>
         </div>
@@ -879,10 +905,25 @@ const NotebookEditor: React.FC<NotebookEditorProps> = ({
           <span>Prev Page</span>
         </button>
 
-        <div className="flex items-center gap-2 text-xs font-medium" style={{ color: 'var(--text-secondary)' }}>
+        <div className="flex flex-wrap items-center justify-center gap-2 text-xs font-medium" style={{ color: 'var(--text-secondary)' }}>
           <span>
             Page {pageIndex + 1} of {notebook.pages.length}
           </span>
+          {currentPage.heading && (
+            <span className="hidden opacity-75 sm:inline">• {currentPage.heading}</span>
+          )}
+          {currentPage.clipping?.url && (
+            <a
+              href={currentPage.clipping.url}
+              target="_blank"
+              rel="noopener noreferrer"
+              className="inline-flex items-center gap-1 rounded-full border px-2 py-0.5 text-[10px] hover:underline"
+              style={{ borderColor: 'var(--border-hairline)', color: 'var(--accent-warm)' }}
+            >
+              <span>Original Story</span>
+              <ExternalLink className="h-2.5 w-2.5" />
+            </a>
+          )}
           {stylusOnly && (
             <span
               className="rounded-full px-2 py-0.5 text-[10px]"

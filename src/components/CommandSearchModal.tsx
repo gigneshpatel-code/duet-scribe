@@ -5,10 +5,12 @@ import {
   Calendar,
   Cloud,
   Contrast,
+  Feather,
   Mail,
   Maximize2,
   Newspaper,
   NotebookPen,
+  Scissors,
   Search,
   StickyNote,
   X,
@@ -21,7 +23,8 @@ interface CommandSearchModalProps {
   dailyFeed: DailyPapersFeed | null;
   onClose: () => void;
   onOpenBook: (book: PdfBook, targetPage?: number) => void;
-  onOpenNotebook: (id: string) => void;
+  onOpenNotebook: (id: string, pageIndex?: number) => void;
+  onOpenTodaysPage: () => void;
   onOpenDailyPaper: (editionId?: string) => void;
   onNavigate: (tab: ActiveTab) => void;
   onSelectTheme: (theme: ThemeMode) => void;
@@ -45,6 +48,7 @@ export const CommandSearchModal: React.FC<CommandSearchModalProps> = ({
   onClose,
   onOpenBook,
   onOpenNotebook,
+  onOpenTodaysPage,
   onOpenDailyPaper,
   onNavigate,
   onSelectTheme,
@@ -64,7 +68,7 @@ export const CommandSearchModal: React.FC<CommandSearchModalProps> = ({
     const q = query.trim().toLowerCase();
     const results: SearchHit[] = [];
 
-    // 1. Books (PDF & EPUB)
+    // 1. Books (PDF & EPUB) + Sticky notes inside books
     for (const book of books) {
       const hay = `${book.title} ${book.author} ${book.folder || ''}`.toLowerCase();
       if (!q || hay.includes(q)) {
@@ -78,7 +82,6 @@ export const CommandSearchModal: React.FC<CommandSearchModalProps> = ({
         });
       }
 
-      // Sticky notes inside books
       if (q) {
         for (const [pgStr, ann] of Object.entries(book.annotations || {})) {
           for (const note of ann.notes || []) {
@@ -86,7 +89,7 @@ export const CommandSearchModal: React.FC<CommandSearchModalProps> = ({
               const pg = Number(pgStr);
               results.push({
                 id: `sn_${book.id}_${note.id}`,
-                category: 'Sticky Note',
+                category: 'Highlight Note',
                 title: note.text.slice(0, 80),
                 subtitle: `${book.title} — Page ${pg}`,
                 icon: <StickyNote className="h-4 w-4" />,
@@ -98,7 +101,7 @@ export const CommandSearchModal: React.FC<CommandSearchModalProps> = ({
       }
     }
 
-    // 2. Notebooks
+    // 2. Notebooks + Clipped Daily Papers stories + Daily Journal pages + Notebook notes
     for (const nb of notebooks) {
       const hay = `${nb.title} ${nb.folder}`.toLowerCase();
       if (!q || hay.includes(q)) {
@@ -109,6 +112,45 @@ export const CommandSearchModal: React.FC<CommandSearchModalProps> = ({
           subtitle: `${nb.folder} • ${nb.pages.length} ${nb.pages.length === 1 ? 'page' : 'pages'}`,
           icon: <NotebookPen className="h-4 w-4" />,
           run: () => onOpenNotebook(nb.id),
+        });
+      }
+
+      if (q) {
+        nb.pages.forEach((pg, idx) => {
+          if (
+            pg.clipping &&
+            (`${pg.clipping.title} ${pg.clipping.body} ${pg.clipping.source}`.toLowerCase().includes(q))
+          ) {
+            results.push({
+              id: `clip_${nb.id}_${pg.id}`,
+              category: 'Clipping',
+              title: pg.clipping.title,
+              subtitle: `${nb.title} • Page ${idx + 1} (${pg.clipping.source})`,
+              icon: <Scissors className="h-4 w-4" />,
+              run: () => onOpenNotebook(nb.id, idx),
+            });
+          } else if (pg.heading && pg.heading.toLowerCase().includes(q)) {
+            results.push({
+              id: `hd_${nb.id}_${pg.id}`,
+              category: 'Journal Page',
+              title: pg.heading,
+              subtitle: `${nb.title} • Page ${idx + 1}`,
+              icon: <Feather className="h-4 w-4" />,
+              run: () => onOpenNotebook(nb.id, idx),
+            });
+          }
+          for (const note of pg.notes || []) {
+            if (note.text.toLowerCase().includes(q)) {
+              results.push({
+                id: `nbn_${nb.id}_${note.id}`,
+                category: 'Notebook Note',
+                title: note.text.slice(0, 80),
+                subtitle: `${nb.title} • Page ${idx + 1}`,
+                icon: <StickyNote className="h-4 w-4" />,
+                run: () => onOpenNotebook(nb.id, idx),
+              });
+            }
+          }
         });
       }
     }
@@ -138,6 +180,14 @@ export const CommandSearchModal: React.FC<CommandSearchModalProps> = ({
 
     // 4. Quick OS Actions
     const actions: SearchHit[] = [
+      {
+        id: 'act_today_page',
+        category: 'Journal',
+        title: "Open Today's Daily Journal Page",
+        subtitle: 'Top 3 priorities, freehand notes & evening reflection',
+        icon: <Feather className="h-4 w-4" />,
+        run: onOpenTodaysPage,
+      },
       {
         id: 'act_papers',
         category: 'Navigate',
@@ -203,6 +253,7 @@ export const CommandSearchModal: React.FC<CommandSearchModalProps> = ({
     onOpenBook,
     onOpenDailyPaper,
     onOpenNotebook,
+    onOpenTodaysPage,
     onSelectTheme,
     onToggleFullscreen,
     query,

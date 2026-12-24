@@ -17,6 +17,7 @@ import {
   Clock,
   Cloud,
   CloudSun,
+  Feather,
   Mail,
   Moon,
   Newspaper,
@@ -34,6 +35,7 @@ interface DeskHomeViewProps {
   onNavigate: (tab: ActiveTab) => void;
   onOpenBook: (book: PdfBook) => void;
   onOpenNotebook: (id: string) => void;
+  onOpenTodaysPage: () => void;
   onOpenQuickNote: () => void;
   onOpenSearch: () => void;
 }
@@ -68,6 +70,7 @@ export const DeskHomeView: React.FC<DeskHomeViewProps> = ({
   onNavigate,
   onOpenBook,
   onOpenNotebook,
+  onOpenTodaysPage,
   onOpenQuickNote,
   onOpenSearch,
 }) => {
@@ -290,6 +293,29 @@ export const DeskHomeView: React.FC<DeskHomeViewProps> = ({
               >
                 <Search className="h-3.5 w-3.5" />
                 <span className="hidden sm:inline">Search</span>
+              </button>
+
+              <button
+                type="button"
+                onClick={onOpenTodaysPage}
+                title="Open or create today's Daily Journal page"
+                className="inline-flex items-center gap-1.5 rounded-full border px-3.5 py-1.5 text-xs font-medium backdrop-blur-md transition hover:opacity-92"
+                style={{
+                  borderColor: isEink
+                    ? '#000000'
+                    : isDark
+                      ? 'rgba(139, 208, 165, 0.35)'
+                      : 'rgba(255,255,255,0.9)',
+                  backgroundColor: isEink
+                    ? '#FFFFFF'
+                    : isDark
+                      ? 'rgba(46, 74, 57, 0.72)'
+                      : 'rgba(255, 255, 255, 0.82)',
+                  color: isEink ? '#000000' : isDark ? '#E8F4EC' : '#254331',
+                }}
+              >
+                <Feather className="h-3.5 w-3.5" />
+                <span>Today&rsquo;s Page</span>
               </button>
 
               <button

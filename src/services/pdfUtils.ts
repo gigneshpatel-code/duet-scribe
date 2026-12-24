@@ -1,7 +1,15 @@
 import * as pdfjsLib from 'pdfjs-dist';
 import pdfWorkerUrl from 'pdfjs-dist/build/pdf.worker.min.mjs?url';
 import { PDFDocument, StandardFonts, rgb } from 'pdf-lib';
-import { InkStroke, Notebook, PaperTemplate, PdfBook, StickyNote, ThemeMode } from '../types';
+import {
+  InkStroke,
+  Notebook,
+  NotebookPageClip,
+  PaperTemplate,
+  PdfBook,
+  StickyNote,
+  ThemeMode,
+} from '../types';
 
 pdfjsLib.GlobalWorkerOptions.workerSrc = pdfWorkerUrl;
 
@@ -50,31 +58,188 @@ export async function extractPdfMetadataAndCover(
   return { pageCount, coverDataUrl };
 }
 
+function wrapCanvasLines(
+  ctx: CanvasRenderingContext2D,
+  text: string,
+  maxWidth: number,
+  maxLines: number
+): string[] {
+  const out: string[] = [];
+  for (const para of text.split('\n')) {
+    const words = para.trim().split(/\s+/).filter(Boolean);
+    if (words.length === 0) {
+      if (out.length > 0 && out.length < maxLines) out.push('');
+      continue;
+    }
+    let line = '';
+    for (const word of words) {
+      const candidate = line ? `${line} ${word}` : word;
+      if (ctx.measureText(candidate).width > maxWidth && line) {
+        out.push(line);
+        if (out.length >= maxLines) return out;
+        line = word;
+      } else {
+        line = candidate;
+      }
+    }
+    if (line && out.length < maxLines) out.push(line);
+    if (out.length >= maxLines) break;
+  }
+  return out;
+}
+
+export interface PaperPageMeta {
+  heading?: string;
+  clipping?: NotebookPageClip;
+}
+
 export function drawPaperTemplate(
   ctx: CanvasRenderingContext2D,
   width: number,
   height: number,
   template: PaperTemplate,
-  theme: ThemeMode
+  theme: ThemeMode,
+  meta?: PaperPageMeta
 ): void {
   const bg =
-    theme === 'dark' ? '#1E1D1A' : theme === 'sepia' ? '#F5ECD8' : '#FCFBF8';
+    theme === 'eink'
+      ? '#FFFFFF'
+      : theme === 'dark'
+        ? '#1E1D1A'
+        : theme === 'sepia'
+          ? '#F5ECD8'
+          : '#FCFBF8';
   const line =
-    theme === 'dark'
-      ? 'rgba(235, 229, 218, 0.14)'
-      : theme === 'sepia'
-        ? 'rgba(92, 68, 42, 0.16)'
-        : 'rgba(42, 39, 34, 0.12)';
+    theme === 'eink'
+      ? 'rgba(0, 0, 0, 0.22)'
+      : theme === 'dark'
+        ? 'rgba(235, 229, 218, 0.14)'
+        : theme === 'sepia'
+          ? 'rgba(92, 68, 42, 0.16)'
+          : 'rgba(42, 39, 34, 0.12)';
   const accent =
-    theme === 'dark'
-      ? 'rgba(220, 145, 118, 0.28)'
-      : 'rgba(186, 86, 74, 0.25)';
+    theme === 'eink'
+      ? 'rgba(0, 0, 0, 0.48)'
+      : theme === 'dark'
+        ? 'rgba(220, 145, 118, 0.28)'
+        : 'rgba(186, 86, 74, 0.25)';
 
   ctx.save();
   ctx.fillStyle = bg;
   ctx.fillRect(0, 0, width, height);
 
   const unit = width / 26;
+
+  // If this page carries a clipped Daily Papers story or Reading Highlights digest,
+  // typeset it cleanly at the top of the sheet and leave ruled annotation space below.
+  if (meta?.clipping) {
+    const clip = meta.clipping;
+    const padX = width * 0.065;
+    const boxW = width - padX * 2;
+    const topY = height * 0.045;
+
+    const accentBarColor =
+      theme === 'eink'
+        ? '#000000'
+        : clip.accent === 'amber'
+          ? '#A66B24'
+          : clip.accent === 'sage'
+            ? '#3A6F4F'
+            : '#8C232B';
+    const inkPrimary =
+      theme === 'dark' ? '#EFECE6' : '#1E1C1A';
+    const inkMuted =
+      theme === 'dark' ? 'rgba(239,236,230,0.62)' : 'rgba(38,34,30,0.58)';
+    const inkBody =
+      theme === 'dark' ? 'rgba(239,236,230,0.86)' : 'rgba(38,34,30,0.82)';
+
+    // Measure text height dynamically so the clipping card fits neatly
+    const eyebrowSize = Math.max(6, Math.round(width * 0.0135));
+    const titleSize = Math.max(8, Math.round(width * 0.025));
+    const bodySize = Math.max(6, Math.round(width * 0.0165));
+
+    ctx.font = `600 ${titleSize}px Georgia, "Newsreader", serif`;
+    const titleLines = wrapCanvasLines(ctx, clip.title, boxW - width * 0.05, 3);
+
+    ctx.font = `${bodySize}px Georgia, "Newsreader", serif`;
+    const bodyLines = wrapCanvasLines(ctx, clip.body, boxW - width * 0.05, 11);
+
+    const cardPadding = width * 0.025;
+    const boxH = Math.min(
+      height * 0.44,
+      cardPadding * 2 +
+        eyebrowSize * 1.8 +
+        titleLines.length * (titleSize * 1.25) +
+        bodyLines.length * (bodySize * 1.38) +
+        width * 0.022
+    );
+
+    // Subtle paper clipping card backdrop
+    ctx.fillStyle =
+      theme === 'eink'
+        ? '#FFFFFF'
+        : theme === 'dark'
+          ? 'rgba(255, 255, 255, 0.045)'
+          : 'rgba(255, 255, 255, 0.72)';
+    ctx.strokeStyle = line;
+    ctx.lineWidth = Math.max(1, width * 0.0014);
+    ctx.fillRect(padX, topY, boxW, boxH);
+    ctx.strokeRect(padX, topY, boxW, boxH);
+
+    // Top accent ribbon
+    ctx.fillStyle = accentBarColor;
+    ctx.fillRect(padX, topY, boxW, Math.max(2, width * 0.005));
+
+    let curY = topY + cardPadding + eyebrowSize;
+    const innerX = padX + cardPadding;
+
+    // Eyebrow (Source + Date/Subtitle)
+    ctx.fillStyle = accentBarColor;
+    ctx.font = `600 ${eyebrowSize}px Inter, system-ui, sans-serif`;
+    const eyebrow = [clip.source.toUpperCase(), clip.subtitle?.toUpperCase()]
+      .filter(Boolean)
+      .join('  •  ');
+    ctx.fillText(eyebrow, innerX, curY, boxW - cardPadding * 2);
+    curY += titleSize * 1.35;
+
+    // Headline
+    ctx.fillStyle = inkPrimary;
+    ctx.font = `600 ${titleSize}px Georgia, "Newsreader", serif`;
+    for (const tl of titleLines) {
+      ctx.fillText(tl, innerX, curY);
+      curY += titleSize * 1.24;
+    }
+
+    curY += width * 0.006;
+
+    // Clipped body summary
+    ctx.fillStyle = inkBody;
+    ctx.font = `${bodySize}px Georgia, "Newsreader", serif`;
+    for (const bl of bodyLines) {
+      if (curY > topY + boxH - cardPadding * 0.4) break;
+      ctx.fillText(bl, innerX, curY);
+      curY += bodySize * 1.36;
+    }
+
+    // Ruled margin notes area below clipping
+    const notesHeaderY = topY + boxH + unit * 1.15;
+    ctx.fillStyle = inkMuted;
+    ctx.font = `600 ${Math.max(6, Math.round(width * 0.013))}px Inter, system-ui, sans-serif`;
+    ctx.fillText('NOTES & ANNOTATIONS', padX, notesHeaderY);
+
+    ctx.strokeStyle = line;
+    ctx.lineWidth = Math.max(1, width * 0.0011);
+    const spacing = unit * 1.08;
+    for (let y = notesHeaderY + unit * 0.9; y < height - unit * 0.8; y += spacing) {
+      ctx.beginPath();
+      ctx.moveTo(padX, y);
+      ctx.lineTo(width - padX, y);
+      ctx.stroke();
+    }
+
+    ctx.restore();
+    return;
+  }
 
   if (template === 'lined' || template === 'wide-lined') {
     const spacing = template === 'wide-lined' ? unit * 1.45 : unit * 1.05;
@@ -198,6 +363,93 @@ export function drawPaperTemplate(
       ctx.lineTo(width * 0.95, y);
       ctx.stroke();
     }
+  } else if (template === 'daily-journal') {
+    const padX = width * 0.065;
+    const rightX = width - padX;
+    const headerY = height * 0.095;
+    const sageInk =
+      theme === 'eink'
+        ? '#000000'
+        : theme === 'dark'
+          ? 'rgba(155, 206, 174, 0.78)'
+          : 'rgba(54, 102, 74, 0.78)';
+    const titleInk =
+      theme === 'dark' ? 'rgba(242, 238, 230, 0.9)' : 'rgba(32, 39, 34, 0.88)';
+
+    // Eyebrow + Serif Date Heading
+    ctx.fillStyle = sageInk;
+    ctx.font = `600 ${Math.max(6, Math.round(width * 0.013))}px Inter, system-ui, sans-serif`;
+    ctx.fillText('DAILY JOURNAL', padX, headerY - width * 0.036);
+
+    ctx.fillStyle = titleInk;
+    ctx.font = `500 ${Math.max(8, Math.round(width * 0.028))}px Georgia, "Newsreader", serif`;
+    ctx.fillText(meta?.heading || 'Today’s Page', padX, headerY - width * 0.006);
+
+    // Header rule
+    ctx.strokeStyle = sageInk;
+    ctx.lineWidth = Math.max(1.2, width * 0.0016);
+    ctx.beginPath();
+    ctx.moveTo(padX, headerY + width * 0.01);
+    ctx.lineTo(rightX, headerY + width * 0.01);
+    ctx.stroke();
+
+    // Section 1: TOP 3 PRIORITIES
+    const prioLabelY = headerY + unit * 1.35;
+    ctx.fillStyle = sageInk;
+    ctx.font = `600 ${Math.max(6, Math.round(width * 0.0135))}px Inter, system-ui, sans-serif`;
+    ctx.fillText('TOP 3 PRIORITIES', padX, prioLabelY);
+
+    ctx.strokeStyle = line;
+    ctx.lineWidth = Math.max(1, width * 0.0012);
+    const boxSize = unit * 0.44;
+    const prioGap = unit * 1.25;
+    for (let i = 0; i < 3; i++) {
+      const y = prioLabelY + unit * 1.15 + i * prioGap;
+      ctx.strokeRect(padX, y - boxSize * 0.85, boxSize, boxSize);
+      ctx.beginPath();
+      ctx.moveTo(padX + boxSize * 1.6, y);
+      ctx.lineTo(rightX, y);
+      ctx.stroke();
+    }
+
+    // Section 2: NOTES & THOUGHTS
+    const notesStartY = prioLabelY + unit * 1.15 + 3 * prioGap + unit * 0.75;
+    const reflectY = height * 0.75;
+
+    ctx.fillStyle = sageInk;
+    ctx.font = `600 ${Math.max(6, Math.round(width * 0.0135))}px Inter, system-ui, sans-serif`;
+    ctx.fillText('NOTES & THOUGHTS', padX, notesStartY);
+
+    ctx.strokeStyle = line;
+    ctx.lineWidth = Math.max(1, width * 0.0011);
+    const lineGap = unit * 1.08;
+    for (let y = notesStartY + unit * 0.95; y < reflectY - unit * 0.7; y += lineGap) {
+      ctx.beginPath();
+      ctx.moveTo(padX, y);
+      ctx.lineTo(rightX, y);
+      ctx.stroke();
+    }
+
+    // Section 3: EVENING REFLECTION
+    ctx.strokeStyle = sageInk;
+    ctx.lineWidth = Math.max(1, width * 0.0013);
+    ctx.beginPath();
+    ctx.moveTo(padX, reflectY);
+    ctx.lineTo(rightX, reflectY);
+    ctx.stroke();
+
+    ctx.fillStyle = sageInk;
+    ctx.font = `600 ${Math.max(6, Math.round(width * 0.0135))}px Inter, system-ui, sans-serif`;
+    ctx.fillText('EVENING REFLECTION', padX, reflectY + unit * 0.95);
+
+    ctx.strokeStyle = line;
+    ctx.lineWidth = Math.max(1, width * 0.0011);
+    for (let y = reflectY + unit * 1.9; y < height - unit * 0.8; y += lineGap) {
+      ctx.beginPath();
+      ctx.moveTo(padX, y);
+      ctx.lineTo(rightX, y);
+      ctx.stroke();
+    }
   } else if (template === 'music') {
     ctx.strokeStyle = line;
     ctx.lineWidth = Math.max(1, width * 0.0011);
@@ -315,7 +567,14 @@ export async function exportNotebookToPdf(
     canvas.height = pageH * renderScale;
     const ctx = canvas.getContext('2d');
     if (ctx) {
-      drawPaperTemplate(ctx, canvas.width, canvas.height, nbPage.template, theme === 'dark' ? 'paper' : theme);
+      drawPaperTemplate(
+        ctx,
+        canvas.width,
+        canvas.height,
+        nbPage.template,
+        theme === 'dark' ? 'paper' : theme,
+        { heading: nbPage.heading, clipping: nbPage.clipping }
+      );
       drawInkStrokes(ctx, nbPage.strokes, canvas.width, canvas.height);
     }
 

@@ -1,4 +1,4 @@
-import React, { useEffect, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { InkStroke, StickyNote, StickyNoteColor, StrokePoint, WritingTool } from '../types';
 import { drawInkStrokes } from '../services/pdfUtils';
 import { StickyNote as StickyNoteIcon, Trash2, X } from 'lucide-react';
@@ -15,6 +15,8 @@ interface InkLayerProps {
   stylusOnly: boolean;
   onStrokesChange: (next: InkStroke[]) => void;
   onNotesChange: (next: StickyNote[]) => void;
+  onUndo?: () => void;
+  onRedo?: () => void;
 }
 
 const NOTE_STYLES: Record<StickyNoteColor, { bg: string; border: string; pin: string }> = {
@@ -43,6 +45,37 @@ function pointToSegmentDistSq(
   return (px - cx) ** 2 + (py - cy) ** 2;
 }
 
+function buildStraightLinePoints(
+  start: StrokePoint,
+  end: StrokePoint,
+  pressure: number,
+  width: number,
+  height: number
+): StrokePoint[] {
+  let endX = end.x;
+  let endY = end.y;
+  const dxPx = (end.x - start.x) * width;
+  const dyPx = (end.y - start.y) * height;
+  // Gently level lines within ~4.5 degrees of horizontal or vertical
+  if (Math.abs(dxPx) > 20 && Math.abs(dyPx) < Math.abs(dxPx) * 0.078) {
+    endY = start.y;
+  } else if (Math.abs(dyPx) > 20 && Math.abs(dxPx) < Math.abs(dyPx) * 0.078) {
+    endX = start.x;
+  }
+
+  const steps = 14;
+  const pts: StrokePoint[] = [];
+  for (let i = 0; i <= steps; i++) {
+    const t = i / steps;
+    pts.push({
+      x: start.x + (endX - start.x) * t,
+      y: start.y + (endY - start.y) * t,
+      p: pressure,
+    });
+  }
+  return pts;
+}
+
 export const InkLayer: React.FC<InkLayerProps> = ({
   width,
   height,
@@ -55,40 +88,127 @@ export const InkLayer: React.FC<InkLayerProps> = ({
   stylusOnly,
   onStrokesChange,
   onNotesChange,
+  onUndo,
+  onRedo,
 }) => {
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const activeStrokeRef = useRef<InkStroke | null>(null);
   const activePointerIdRef = useRef<number | null>(null);
+  const activePointerTypeRef = useRef<string | null>(null);
+  const strokeStartedAtRef = useRef<number>(0);
   const isErasingRef = useRef(false);
   const strokesRef = useRef<InkStroke[]>(strokes);
   strokesRef.current = strokes;
 
+  // Hold-to-snap straight line refs
+  const snapTimerRef = useRef<number | null>(null);
+  const snappedStraightRef = useRef<boolean>(false);
+  const snapStartRef = useRef<StrokePoint | null>(null);
+  const snapPressureRef = useRef<number>(0.55);
+  const lastMovePxRef = useRef<{ x: number; y: number } | null>(null);
+
+  // Two-finger / three-finger tap gesture tracking
+  const touchGestureRef = useRef<{
+    maxTouches: number;
+    startTime: number;
+    starts: Map<number, { x: number; y: number }>;
+    cancelled: boolean;
+  } | null>(null);
+
   const [openNoteId, setOpenNoteId] = useState<string | null>(null);
+  const [gesturePill, setGesturePill] = useState<string | null>(null);
+  const pillTimerRef = useRef<number | null>(null);
 
-  const redraw = (liveStroke?: InkStroke | null) => {
-    const canvas = canvasRef.current;
-    if (!canvas || width <= 0 || height <= 0) return;
-    const dpr = Math.min(window.devicePixelRatio || 1, 2.5);
-    const targetW = Math.round(width * dpr);
-    const targetH = Math.round(height * dpr);
-    if (canvas.width !== targetW || canvas.height !== targetH) {
-      canvas.width = targetW;
-      canvas.height = targetH;
+  const showGesturePill = useCallback((label: string) => {
+    setGesturePill(label);
+    if (pillTimerRef.current !== null) {
+      window.clearTimeout(pillTimerRef.current);
     }
-    const ctx = canvas.getContext('2d');
-    if (!ctx) return;
+    pillTimerRef.current = window.setTimeout(() => {
+      setGesturePill(null);
+      pillTimerRef.current = null;
+    }, 1150);
+  }, []);
 
-    ctx.save();
-    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
-    ctx.clearRect(0, 0, width, height);
-    const list = liveStroke ? [...strokesRef.current, liveStroke] : strokesRef.current;
-    drawInkStrokes(ctx, list, width, height);
-    ctx.restore();
-  };
+  const clearSnapTimer = useCallback(() => {
+    if (snapTimerRef.current !== null) {
+      window.clearTimeout(snapTimerRef.current);
+      snapTimerRef.current = null;
+    }
+  }, []);
+
+  useEffect(() => {
+    return () => {
+      clearSnapTimer();
+      if (pillTimerRef.current !== null) {
+        window.clearTimeout(pillTimerRef.current);
+      }
+    };
+  }, [clearSnapTimer]);
+
+  const redraw = useCallback(
+    (liveStroke?: InkStroke | null) => {
+      const canvas = canvasRef.current;
+      if (!canvas || width <= 0 || height <= 0) return;
+      const dpr = Math.min(window.devicePixelRatio || 1, 2.5);
+      const targetW = Math.round(width * dpr);
+      const targetH = Math.round(height * dpr);
+      if (canvas.width !== targetW || canvas.height !== targetH) {
+        canvas.width = targetW;
+        canvas.height = targetH;
+      }
+      const ctx = canvas.getContext('2d');
+      if (!ctx) return;
+
+      ctx.save();
+      ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+      ctx.clearRect(0, 0, width, height);
+      const list = liveStroke ? [...strokesRef.current, liveStroke] : strokesRef.current;
+      drawInkStrokes(ctx, list, width, height);
+      ctx.restore();
+    },
+    [height, width]
+  );
 
   useEffect(() => {
     redraw(activeStrokeRef.current);
-  }, [strokes, width, height]);
+  }, [strokes, width, height, redraw]);
+
+  const trySnapStraightLine = useCallback(() => {
+    snapTimerRef.current = null;
+    const active = activeStrokeRef.current;
+    if (!active || active.points.length < 4 || snappedStraightRef.current) return;
+
+    const first = active.points[0];
+    const last = active.points[active.points.length - 1];
+    const ax = first.x * width;
+    const ay = first.y * height;
+    const bx = last.x * width;
+    const by = last.y * height;
+    const lengthPx = Math.hypot(bx - ax, by - ay);
+    if (lengthPx < 34) return;
+
+    // Verify stroke is reasonably straight (not a loop or cursive word)
+    let maxDevSq = 0;
+    for (let i = 1; i < active.points.length - 1; i++) {
+      const p = active.points[i];
+      const dSq = pointToSegmentDistSq(p.x * width, p.y * height, ax, ay, bx, by);
+      if (dSq > maxDevSq) maxDevSq = dSq;
+    }
+    const maxDev = Math.sqrt(maxDevSq);
+    const allowedDev = Math.max(22, lengthPx * 0.22);
+    if (maxDev > allowedDev) return;
+
+    const pressures = active.points.map((pt) => pt.p).sort((a, b) => a - b);
+    const medianP = pressures[Math.floor(pressures.length / 2)] || 0.55;
+
+    snappedStraightRef.current = true;
+    snapStartRef.current = first;
+    snapPressureRef.current = medianP;
+    active.points = buildStraightLinePoints(first, last, medianP, width, height);
+    redraw(active);
+    showGesturePill('Straight line snapped');
+  }, [height, redraw, showGesturePill, width]);
 
   const toNormPoint = (e: React.PointerEvent<HTMLCanvasElement>): StrokePoint => {
     const rect = e.currentTarget.getBoundingClientRect();
@@ -130,10 +250,108 @@ export const InkLayer: React.FC<InkLayerProps> = ({
     }
   };
 
+  // Multi-finger touch gesture handlers (2-finger tap = Undo, 3-finger tap = Redo)
+  const handleTouchStart = (e: React.TouchEvent<HTMLCanvasElement>) => {
+    const count = e.touches.length;
+    // Ignore touch gestures if a stylus pen is actively drawing
+    if (activePointerTypeRef.current === 'pen') {
+      if (touchGestureRef.current) touchGestureRef.current.cancelled = true;
+      return;
+    }
+
+    if (!touchGestureRef.current || count === 1) {
+      const starts = new Map<number, { x: number; y: number }>();
+      for (let i = 0; i < count; i++) {
+        const t = e.touches[i];
+        starts.set(t.identifier, { x: t.clientX, y: t.clientY });
+      }
+      touchGestureRef.current = {
+        maxTouches: count,
+        startTime: Date.now(),
+        starts,
+        cancelled: false,
+      };
+    } else {
+      const g = touchGestureRef.current;
+      g.maxTouches = Math.max(g.maxTouches, count);
+      for (let i = 0; i < count; i++) {
+        const t = e.touches[i];
+        if (!g.starts.has(t.identifier)) {
+          g.starts.set(t.identifier, { x: t.clientX, y: t.clientY });
+        }
+      }
+      if (count > 3) g.cancelled = true;
+    }
+
+    // If a second finger lands shortly after a finger stroke began, cancel the stray touch stroke
+    // so two-finger tap to undo never leaves an accidental dot.
+    if (
+      count >= 2 &&
+      activePointerTypeRef.current === 'touch' &&
+      activeStrokeRef.current &&
+      Date.now() - strokeStartedAtRef.current < 220
+    ) {
+      clearSnapTimer();
+      activeStrokeRef.current = null;
+      activePointerIdRef.current = null;
+      activePointerTypeRef.current = null;
+      snappedStraightRef.current = false;
+      redraw();
+    }
+  };
+
+  const handleTouchMove = (e: React.TouchEvent<HTMLCanvasElement>) => {
+    const g = touchGestureRef.current;
+    if (!g || g.cancelled) return;
+    for (let i = 0; i < e.touches.length; i++) {
+      const t = e.touches[i];
+      const start = g.starts.get(t.identifier);
+      if (start) {
+        const dist = Math.hypot(t.clientX - start.x, t.clientY - start.y);
+        if (dist > 24) {
+          g.cancelled = true;
+          return;
+        }
+      }
+    }
+  };
+
+  const handleTouchEnd = (e: React.TouchEvent<HTMLCanvasElement>) => {
+    const g = touchGestureRef.current;
+    if (!g) return;
+    if (e.touches.length > 0) return;
+
+    touchGestureRef.current = null;
+    const elapsed = Date.now() - g.startTime;
+    if (g.cancelled || elapsed > 360) return;
+
+    if (g.maxTouches === 2 && onUndo) {
+      e.preventDefault();
+      onUndo();
+      showGesturePill('Undone (2-finger tap)');
+    } else if (g.maxTouches === 3 && onRedo) {
+      e.preventDefault();
+      onRedo();
+      showGesturePill('Redone (3-finger tap)');
+    }
+  };
+
+  const handleTouchCancel = () => {
+    touchGestureRef.current = null;
+  };
+
   const handlePointerDown = (e: React.PointerEvent<HTMLCanvasElement>) => {
     if (tool === 'hand') return;
     // Palm rejection: when Stylus-Only is enabled, ignore finger touches so touch scrolls/pans naturally
     if (stylusOnly && e.pointerType === 'touch') return;
+    // If a multi-finger gesture is underway, don't start a touch stroke
+    if (
+      e.pointerType === 'touch' &&
+      touchGestureRef.current &&
+      touchGestureRef.current.maxTouches >= 2
+    ) {
+      return;
+    }
     if (e.button !== 0 && e.pointerType === 'mouse') return;
 
     const pt = toNormPoint(e);
@@ -157,6 +375,12 @@ export const InkLayer: React.FC<InkLayerProps> = ({
     e.preventDefault();
     e.currentTarget.setPointerCapture(e.pointerId);
     activePointerIdRef.current = e.pointerId;
+    activePointerTypeRef.current = e.pointerType;
+    strokeStartedAtRef.current = Date.now();
+    snappedStraightRef.current = false;
+    snapStartRef.current = pt;
+    lastMovePxRef.current = { x: e.clientX, y: e.clientY };
+    clearSnapTimer();
 
     if (tool === 'eraser') {
       isErasingRef.current = true;
@@ -194,6 +418,20 @@ export const InkLayer: React.FC<InkLayerProps> = ({
     const active = activeStrokeRef.current;
     if (!active) return;
 
+    // Once snapped into a straight line, smoothly pivot/resize the line endpoint until pen lifts
+    if (snappedStraightRef.current && snapStartRef.current) {
+      const latestPt = toNormPoint(e);
+      active.points = buildStraightLinePoints(
+        snapStartRef.current,
+        latestPt,
+        snapPressureRef.current,
+        width,
+        height
+      );
+      redraw(active);
+      return;
+    }
+
     for (const ev of nativeEvents) {
       const x = Math.max(0, Math.min(1, (ev.clientX - rect.left) / rect.width));
       const y = Math.max(0, Math.min(1, (ev.clientY - rect.top) / rect.height));
@@ -207,12 +445,26 @@ export const InkLayer: React.FC<InkLayerProps> = ({
       }
     }
 
+    // Hold-still straight-line detection: reset timer whenever stylus moves > 5.5px
+    const prevPx = lastMovePxRef.current;
+    if (!prevPx || Math.hypot(e.clientX - prevPx.x, e.clientY - prevPx.y) > 5.5) {
+      lastMovePxRef.current = { x: e.clientX, y: e.clientY };
+      clearSnapTimer();
+      snapTimerRef.current = window.setTimeout(trySnapStraightLine, 420);
+    }
+
     redraw(active);
   };
 
   const finishPointer = (e: React.PointerEvent<HTMLCanvasElement>) => {
     if (activePointerIdRef.current !== e.pointerId) return;
+    clearSnapTimer();
     activePointerIdRef.current = null;
+    activePointerTypeRef.current = null;
+    snappedStraightRef.current = false;
+    snapStartRef.current = null;
+    lastMovePxRef.current = null;
+
     if (e.currentTarget.hasPointerCapture(e.pointerId)) {
       e.currentTarget.releasePointerCapture(e.pointerId);
     }
@@ -256,6 +508,10 @@ export const InkLayer: React.FC<InkLayerProps> = ({
         onPointerMove={handlePointerMove}
         onPointerUp={finishPointer}
         onPointerCancel={finishPointer}
+        onTouchStart={handleTouchStart}
+        onTouchMove={handleTouchMove}
+        onTouchEnd={handleTouchEnd}
+        onTouchCancel={handleTouchCancel}
         className={`pointer-events-auto absolute inset-0 h-full w-full ${
           isPanMode ? 'ink-canvas-pan' : 'ink-canvas-active'
         }`}
@@ -270,6 +526,22 @@ export const InkLayer: React.FC<InkLayerProps> = ({
                   : 'crosshair',
         }}
       />
+
+      {/* Whisper-quiet Gesture & Snap feedback pill */}
+      {gesturePill && (
+        <div
+          role="status"
+          aria-live="polite"
+          className="pointer-events-none absolute top-3 left-1/2 z-30 -translate-x-1/2 rounded-full border px-3 py-1 text-[11px] font-medium shadow-md"
+          style={{
+            backgroundColor: 'color-mix(in srgb, var(--bg-elevated) 92%, transparent)',
+            borderColor: 'var(--border-hairline)',
+            color: 'var(--text-primary)',
+          }}
+        >
+          {gesturePill}
+        </div>
+      )}
 
       {/* Sticky Notes overlay */}
       {notes.map((note) => {

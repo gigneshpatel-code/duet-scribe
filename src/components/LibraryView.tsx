@@ -6,11 +6,13 @@ import {
   Cloud,
   FileUp,
   Grid2X2,
+  Highlighter,
   List,
   Moon,
   Newspaper,
   PenLine,
   Search,
+  StickyNote as StickyNoteIcon,
   Sun,
   Trash2,
 } from 'lucide-react';
@@ -20,13 +22,13 @@ interface LibraryViewProps {
   loading: boolean;
   latestEdition: DailyPaperEdition | null;
   onOpenDailyPaper: (editionId?: string) => void;
-  onOpenBook: (book: PdfBook) => void;
+  onOpenBook: (book: PdfBook, targetPage?: number) => void;
   onImportLocalFiles: (files: FileList | File[]) => Promise<void>;
   onOpenDriveTab: () => void;
   onDeleteBook: (book: PdfBook) => void;
 }
 
-type FilterMode = 'all' | 'annotated' | 'drive' | 'local';
+type FilterMode = 'all' | 'annotated' | 'highlights' | 'drive' | 'local';
 
 function formatBytes(bytes: number): string {
   if (bytes < 1024) return `${bytes} B`;
@@ -89,6 +91,66 @@ export const LibraryView: React.FC<LibraryViewProps> = ({
     if (filter === 'local') return b.source === 'local' || b.source === 'starter';
     return true;
   });
+
+  // Aggregate Reading Highlights & Notes across all books for the Highlights digest view
+  const allHighlights = books.flatMap((book) => {
+    const items: Array<{
+      id: string;
+      book: PdfBook;
+      page: number;
+      kind: 'note' | 'bookmark' | 'highlight';
+      text: string;
+      color?: string;
+      updatedAt: number;
+    }> = [];
+
+    for (const [pgStr, ann] of Object.entries(book.annotations || {})) {
+      const page = Number(pgStr);
+      for (const note of ann.notes || []) {
+        items.push({
+          id: `n_${book.id}_${note.id}`,
+          book,
+          page,
+          kind: 'note',
+          text: note.text.trim() || '(Sticky note)',
+          color: note.color,
+          updatedAt: note.updatedAt || book.updatedAt,
+        });
+      }
+      const highlightCount = (ann.strokes || []).filter((s) => s.tool === 'highlighter').length;
+      if (highlightCount > 0) {
+        items.push({
+          id: `h_${book.id}_${page}`,
+          book,
+          page,
+          kind: 'highlight',
+          text: `${highlightCount} highlighted ${highlightCount === 1 ? 'passage' : 'passages'} on page ${page}`,
+          updatedAt: book.updatedAt,
+        });
+      }
+    }
+
+    for (const pg of book.bookmarks || []) {
+      items.push({
+        id: `bm_${book.id}_${pg}`,
+        book,
+        page: pg,
+        kind: 'bookmark',
+        text: `Bookmarked ${book.format === 'epub' ? 'Chapter' : 'Page'} ${pg}`,
+        updatedAt: book.updatedAt,
+      });
+    }
+
+    return items;
+  }).filter((item) => {
+    const q = search.trim().toLowerCase();
+    if (!q) return true;
+    return (
+      item.text.toLowerCase().includes(q) ||
+      item.book.title.toLowerCase().includes(q) ||
+      item.book.author.toLowerCase().includes(q)
+    );
+  }).sort((a, b) => b.updatedAt - a.updatedAt);
 
   return (
     <div
@@ -171,6 +233,7 @@ export const LibraryView: React.FC<LibraryViewProps> = ({
             {(
               [
                 ['all', 'All Books'],
+                ['highlights', `Highlights (${allHighlights.length})`],
                 ['annotated', 'Annotated'],
                 ['drive', 'Google Drive'],
                 ['local', 'On Device'],
@@ -354,7 +417,85 @@ export const LibraryView: React.FC<LibraryViewProps> = ({
           </div>
         </div>
 
-        {loading ? (
+        {filter === 'highlights' ? (
+          allHighlights.length === 0 ? (
+            <div
+              className="mx-auto mt-10 max-w-md rounded-2xl border p-8 text-center"
+              style={{
+                backgroundColor: 'var(--bg-surface)',
+                borderColor: 'var(--border-hairline)',
+              }}
+            >
+              <Highlighter className="mx-auto h-10 w-10" style={{ color: 'var(--text-muted)' }} />
+              <h2 className="font-serif-scribe mt-3 text-xl font-medium">
+                No reading highlights yet
+              </h2>
+              <p className="mt-1.5 text-sm" style={{ color: 'var(--text-secondary)' }}>
+                Highlight passages, drop margin sticky notes, or bookmark pages in any PDF or EPUB
+                book — they&rsquo;ll gather here automatically.
+              </p>
+            </div>
+          ) : (
+            <div className="mx-auto max-w-4xl space-y-3">
+              {allHighlights.map((item) => (
+                <button
+                  key={item.id}
+                  type="button"
+                  onClick={() => onOpenBook(item.book, item.page)}
+                  className="flex w-full items-start gap-3.5 rounded-2xl border p-4 text-left transition hover:-translate-y-0.5"
+                  style={{
+                    backgroundColor: 'var(--bg-surface)',
+                    borderColor: 'var(--border-hairline)',
+                    boxShadow: 'var(--shadow-soft)',
+                  }}
+                >
+                  <div
+                    className="mt-0.5 flex h-9 w-9 shrink-0 items-center justify-center rounded-xl"
+                    style={{
+                      backgroundColor: 'var(--bg-subtle)',
+                      color:
+                        item.kind === 'bookmark'
+                          ? 'var(--accent-warm)'
+                          : item.kind === 'highlight'
+                            ? '#B87A14'
+                            : 'var(--text-primary)',
+                    }}
+                  >
+                    {item.kind === 'bookmark' ? (
+                      <Bookmark className="h-4 w-4" />
+                    ) : item.kind === 'highlight' ? (
+                      <Highlighter className="h-4 w-4" />
+                    ) : (
+                      <StickyNoteIcon className="h-4 w-4" />
+                    )}
+                  </div>
+                  <div className="min-w-0 flex-1">
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <span className="font-serif-scribe truncate text-sm font-semibold">
+                        {item.book.title}
+                      </span>
+                      <span
+                        className="shrink-0 rounded-full px-2.5 py-0.5 text-[10px] font-medium"
+                        style={{
+                          backgroundColor: 'var(--bg-subtle)',
+                          color: 'var(--text-secondary)',
+                        }}
+                      >
+                        {item.book.format === 'epub' ? 'Chapter' : 'Page'} {item.page}
+                      </span>
+                    </div>
+                    <p
+                      className="mt-1.5 line-clamp-3 text-sm leading-relaxed"
+                      style={{ color: 'var(--text-secondary)' }}
+                    >
+                      {item.text}
+                    </p>
+                  </div>
+                </button>
+              ))}
+            </div>
+          )
+        ) : loading ? (
           <div className="grid grid-cols-2 gap-6 sm:grid-cols-3 lg:grid-cols-4 xl:grid-cols-5">
             {[1, 2, 3].map((i) => (
               <div

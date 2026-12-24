@@ -3,6 +3,8 @@ import {
   ActiveTab,
   AppPreferences,
   ConfirmDialogState,
+  DailyPaperArticle,
+  DailyPaperEdition,
   DailyPapersFeed,
   DriveFileItem,
   DriveFolderItem,
@@ -827,6 +829,159 @@ export function App() {
     }
   };
 
+  const handleOpenNotebookAtPage = (id: string, pageIndex?: number) => {
+    if (typeof pageIndex === 'number') {
+      const target = notebooks.find((n) => n.id === id);
+      if (target) {
+        const clamped = Math.max(0, Math.min(target.pages.length - 1, pageIndex));
+        if (target.currentPageIndex !== clamped) {
+          handleUpdateNotebook({ ...target, currentPageIndex: clamped });
+        }
+      }
+    }
+    setActiveBookId(null);
+    setActiveBookBytes(null);
+    setActiveNotebookId(id);
+    setActiveTab('notebooks');
+  };
+
+  const handleOpenTodaysPage = () => {
+    const nowDate = new Date();
+    const y = nowDate.getFullYear();
+    const m = String(nowDate.getMonth() + 1).padStart(2, '0');
+    const d = String(nowDate.getDate()).padStart(2, '0');
+    const dateKey = `${y}-${m}-${d}`;
+    const heading = nowDate.toLocaleDateString([], {
+      weekday: 'long',
+      day: 'numeric',
+      month: 'long',
+      year: 'numeric',
+    });
+    const now = Date.now();
+
+    const existing = notebooks.find(
+      (n) => n.id === 'nb_daily_journal' || n.title.toLowerCase() === 'daily journal'
+    );
+
+    if (existing) {
+      const idx = existing.pages.findIndex((p) => p.dateKey === dateKey);
+      if (idx >= 0) {
+        handleUpdateNotebook({ ...existing, currentPageIndex: idx, updatedAt: now });
+        setActiveBookId(null);
+        setActiveBookBytes(null);
+        setActiveNotebookId(existing.id);
+        setActiveTab('notebooks');
+        return;
+      }
+      const newPage = {
+        id: `pg_journal_${dateKey}_${now}`,
+        template: 'daily-journal' as const,
+        dateKey,
+        heading,
+        strokes: [],
+        notes: [],
+      };
+      const updated: Notebook = {
+        ...existing,
+        pages: [...existing.pages, newPage],
+        currentPageIndex: existing.pages.length,
+        updatedAt: now,
+      };
+      handleUpdateNotebook(updated);
+      setActiveBookId(null);
+      setActiveBookBytes(null);
+      setActiveNotebookId(updated.id);
+      setActiveTab('notebooks');
+      showToast(`Created Today's Page — ${heading}`);
+    } else {
+      const created: Notebook = {
+        id: 'nb_daily_journal',
+        title: 'Daily Journal',
+        folder: 'Personal',
+        coverTone: 'sage',
+        pages: [
+          {
+            id: `pg_journal_${dateKey}_${now}`,
+            template: 'daily-journal',
+            dateKey,
+            heading,
+            strokes: [],
+            notes: [],
+          },
+        ],
+        currentPageIndex: 0,
+        createdAt: now,
+        updatedAt: now,
+      };
+      handleCreateNotebook(created);
+      setActiveBookId(null);
+      setActiveBookBytes(null);
+      setActiveNotebookId(created.id);
+      setActiveTab('notebooks');
+      showToast(`Opened your Daily Journal — ${heading}`);
+    }
+  };
+
+  const handleClipDailyPaperArticle = (
+    article: DailyPaperArticle,
+    edition: DailyPaperEdition
+  ): string => {
+    const now = Date.now();
+    const existing = notebooks.find(
+      (n) =>
+        n.id === 'nb_daily_papers_clippings' ||
+        n.title.toLowerCase() === 'daily papers clippings'
+    );
+
+    const newPage = {
+      id: `pg_clip_${now}_${Math.random().toString(36).slice(2, 6)}`,
+      template: 'lined' as const,
+      heading: `${edition.displayDate} · ${article.source}`,
+      clipping: {
+        title: article.title,
+        source: article.source,
+        subtitle: `${edition.displayDate} · ${edition.editionLabel}`,
+        body: article.expanded || article.summary,
+        url: article.url,
+        accent: 'crimson' as const,
+      },
+      strokes: [],
+      notes: [],
+    };
+
+    if (existing) {
+      const dupIdx = existing.pages.findIndex((p) => p.clipping?.title === article.title);
+      if (dupIdx >= 0) {
+        handleUpdateNotebook({ ...existing, currentPageIndex: dupIdx, updatedAt: now });
+        showToast('Already clipped to Daily Papers Clippings — tap "Clipped · Open" to view.');
+        return existing.id;
+      }
+      const updated: Notebook = {
+        ...existing,
+        pages: [...existing.pages, newPage],
+        currentPageIndex: existing.pages.length,
+        updatedAt: now,
+      };
+      handleUpdateNotebook(updated);
+      showToast(`Clipped "${article.title.slice(0, 42)}..." to Daily Papers Clippings.`);
+      return updated.id;
+    }
+
+    const created: Notebook = {
+      id: 'nb_daily_papers_clippings',
+      title: 'Daily Papers Clippings',
+      folder: 'Reading Journal',
+      coverTone: 'terracotta',
+      pages: [newPage],
+      currentPageIndex: 0,
+      createdAt: now,
+      updatedAt: now,
+    };
+    handleCreateNotebook(created);
+    showToast('Clipped story to a new "Daily Papers Clippings" notebook.');
+    return created.id;
+  };
+
   const activeBook = books.find((b) => b.id === activeBookId) || null;
   const isFullscreenWorkspace = Boolean(
     (activeBook && activeBookBytes) || (activeTab === 'notebooks' && activeNotebookId)
@@ -1104,10 +1259,8 @@ export function App() {
               theme={prefs.theme}
               onNavigate={(tab) => setActiveTab(tab)}
               onOpenBook={(b) => void handleOpenBook(b)}
-              onOpenNotebook={(id) => {
-                setActiveNotebookId(id);
-                setActiveTab('notebooks');
-              }}
+              onOpenNotebook={(id) => handleOpenNotebookAtPage(id)}
+              onOpenTodaysPage={handleOpenTodaysPage}
               onOpenQuickNote={() => setShowQuickNote(true)}
               onOpenSearch={() => setShowCommandSearch(true)}
             />
@@ -1120,7 +1273,7 @@ export function App() {
                 if (editionId) setSelectedEditionId(editionId);
                 setActiveTab('papers');
               }}
-              onOpenBook={(b) => void handleOpenBook(b)}
+              onOpenBook={(b, pg) => void handleOpenBook(b, pg)}
               onImportLocalFiles={handleImportLocalFiles}
               onOpenDriveTab={() => setActiveTab('drive')}
               onDeleteBook={requestDeleteBook}
@@ -1140,6 +1293,8 @@ export function App() {
                 updatePrefs({ toolbarSide: prefs.toolbarSide === 'right' ? 'left' : 'right' })
               }
               onSavePaperToDrive={(filename, bytes) => requestSavePdfToDrive(filename, bytes)}
+              onClipArticle={handleClipDailyPaperArticle}
+              onOpenNotebook={(id) => handleOpenNotebookAtPage(id)}
               onRequestConfirm={setConfirmDialog}
               onToast={showToast}
             />
@@ -1159,6 +1314,7 @@ export function App() {
               stylusOnly={prefs.stylusOnly}
               toolbarSide={prefs.toolbarSide}
               onSelectNotebook={setActiveNotebookId}
+              onOpenTodaysPage={handleOpenTodaysPage}
               onCreateNotebook={handleCreateNotebook}
               onUpdateNotebook={handleUpdateNotebook}
               onDeleteNotebook={requestDeleteNotebook}
@@ -1252,10 +1408,8 @@ export function App() {
         dailyFeed={dailyFeed}
         onClose={() => setShowCommandSearch(false)}
         onOpenBook={(book, pg) => void handleOpenBook(book, pg)}
-        onOpenNotebook={(id) => {
-          setActiveNotebookId(id);
-          setActiveTab('notebooks');
-        }}
+        onOpenNotebook={(id, pgIdx) => handleOpenNotebookAtPage(id, pgIdx)}
+        onOpenTodaysPage={handleOpenTodaysPage}
         onOpenDailyPaper={(editionId) => {
           if (editionId) setSelectedEditionId(editionId);
           setActiveTab('papers');

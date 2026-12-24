@@ -20,7 +20,10 @@ export const NotebookThumb: React.FC<NotebookThumbProps> = ({ page, className = 
     const ctx = canvas.getContext('2d');
     if (!ctx) return;
     ctx.clearRect(0, 0, w, h);
-    drawPaperTemplate(ctx, w, h, page.template, 'paper');
+    drawPaperTemplate(ctx, w, h, page.template, 'paper', {
+      heading: page.heading,
+      clipping: page.clipping,
+    });
     drawInkStrokes(ctx, page.strokes || [], w, h);
   }, [page]);
 

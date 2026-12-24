@@ -2,6 +2,7 @@ import React, { useCallback, useEffect, useRef, useState } from 'react';
 import {
   CalendarEventItem,
   ConfirmDialogState,
+  DailyPaperArticle,
   DailyPaperEdition,
   DailyPaperUserNotes,
   DailyPapersFeed,
@@ -29,6 +30,7 @@ import { TasksPanel } from './TasksPanel';
 import {
   AlertCircle,
   Calendar,
+  Check,
   ChevronDown,
   ChevronUp,
   Clock,
@@ -42,6 +44,7 @@ import {
   Newspaper,
   PenTool,
   RefreshCw,
+  Scissors,
   Sun,
   TrendingDown,
   TrendingUp,
@@ -59,6 +62,8 @@ interface DailyPapersViewProps {
   onToggleStylusOnly: () => void;
   onToggleToolbarSide: () => void;
   onSavePaperToDrive: (filename: string, bytes: Uint8Array) => void;
+  onClipArticle: (article: DailyPaperArticle, edition: DailyPaperEdition) => string;
+  onOpenNotebook: (notebookId: string) => void;
   onRequestConfirm: (dialog: ConfirmDialogState) => void;
   onToast: (msg: string) => void;
 }
@@ -95,6 +100,8 @@ export const DailyPapersView: React.FC<DailyPapersViewProps> = ({
   onToggleStylusOnly,
   onToggleToolbarSide,
   onSavePaperToDrive,
+  onClipArticle,
+  onOpenNotebook,
   onRequestConfirm,
   onToast,
 }) => {
@@ -103,6 +110,7 @@ export const DailyPapersView: React.FC<DailyPapersViewProps> = ({
     editions.find((e) => e.id === selectedEditionId) || editions[0] || null;
 
   const [expandedArticles, setExpandedArticles] = useState<Set<string>>(new Set());
+  const [clippedArticles, setClippedArticles] = useState<Record<string, string>>({});
   const [expandedEvents, setExpandedEvents] = useState<Set<string>>(new Set());
   const [calendarConnected, setCalendarConnected] = useState<boolean>(hasValidAccessToken());
   const [calendarLoading, setCalendarLoading] = useState<boolean>(false);
@@ -777,19 +785,50 @@ export const DailyPapersView: React.FC<DailyPapersViewProps> = ({
                           </div>
 
                           <div className="mt-3 flex flex-wrap items-center justify-between gap-2 border-t pt-2.5" style={{ borderColor: 'var(--border-hairline)' }}>
-                            <button
-                              type="button"
-                              onClick={() => toggleArticle(art.id)}
-                              className="inline-flex items-center gap-1 text-xs font-semibold transition hover:underline"
-                              style={{ color: theme === 'dark' ? '#E3A4A8' : '#6E1E24' }}
-                            >
-                              <span>{isExpanded ? 'Collapse Summary' : 'Expand Briefing'}</span>
-                              {isExpanded ? (
-                                <ChevronUp className="h-3.5 w-3.5" />
+                            <div className="flex flex-wrap items-center gap-3">
+                              <button
+                                type="button"
+                                onClick={() => toggleArticle(art.id)}
+                                className="inline-flex items-center gap-1 text-xs font-semibold transition hover:underline"
+                                style={{ color: theme === 'dark' ? '#E3A4A8' : '#6E1E24' }}
+                              >
+                                <span>{isExpanded ? 'Collapse Summary' : 'Expand Briefing'}</span>
+                                {isExpanded ? (
+                                  <ChevronUp className="h-3.5 w-3.5" />
+                                ) : (
+                                  <ChevronDown className="h-3.5 w-3.5" />
+                                )}
+                              </button>
+
+                              {clippedArticles[art.id] ? (
+                                <button
+                                  type="button"
+                                  onClick={() => onOpenNotebook(clippedArticles[art.id])}
+                                  className="inline-flex items-center gap-1 rounded-full border px-2.5 py-0.5 text-[11px] font-medium transition hover:opacity-85"
+                                  style={{
+                                    borderColor: 'var(--border-hairline)',
+                                    backgroundColor: 'var(--bg-subtle)',
+                                    color: 'var(--text-primary)',
+                                  }}
+                                >
+                                  <Check className="h-3 w-3 text-emerald-700" />
+                                  <span>Clipped · Open</span>
+                                </button>
                               ) : (
-                                <ChevronDown className="h-3.5 w-3.5" />
+                                <button
+                                  type="button"
+                                  onClick={() => {
+                                    const nbId = onClipArticle(art, activeEdition);
+                                    setClippedArticles((prev) => ({ ...prev, [art.id]: nbId }));
+                                  }}
+                                  className="inline-flex items-center gap-1 text-xs font-medium transition hover:underline"
+                                  style={{ color: 'var(--text-secondary)' }}
+                                >
+                                  <Scissors className="h-3 w-3" />
+                                  <span>Clip to Notebook</span>
+                                </button>
                               )}
-                            </button>
+                            </div>
 
                             {art.url && (
                               <a
@@ -902,6 +941,8 @@ export const DailyPapersView: React.FC<DailyPapersViewProps> = ({
                     onNotesChange={(next: StickyNote[]) =>
                       persistNotes({ ...userNotes, notes: next, updatedAt: Date.now() })
                     }
+                    onUndo={handleUndo}
+                    onRedo={handleRedo}
                   />
                 </div>
               </div>

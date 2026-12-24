@@ -45,6 +45,8 @@ export const SplitNotebookPane: React.FC<SplitNotebookPaneProps> = ({
   const wrapRef = useRef<HTMLDivElement | null>(null);
   const bgRef = useRef<HTMLCanvasElement | null>(null);
   const [dims, setDims] = useState<{ width: number; height: number }>({ width: 420, height: 640 });
+  const [undoStacks, setUndoStacks] = useState<Record<string, InkStroke[][]>>({});
+  const [redoStacks, setRedoStacks] = useState<Record<string, InkStroke[][]>>({});
 
   const pageIndex = Math.min(notebook.currentPageIndex, notebook.pages.length - 1);
   const currentPage = notebook.pages[pageIndex] || notebook.pages[0];
@@ -72,13 +74,49 @@ export const SplitNotebookPane: React.FC<SplitNotebookPaneProps> = ({
     if (!ctx) return;
     ctx.save();
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
-    drawPaperTemplate(ctx, dims.width, dims.height, currentPage.template, theme === 'eink' ? 'paper' : theme);
+    drawPaperTemplate(
+      ctx,
+      dims.width,
+      dims.height,
+      currentPage.template,
+      theme === 'eink' ? 'paper' : theme,
+      { heading: currentPage.heading, clipping: currentPage.clipping }
+    );
     ctx.restore();
-  }, [currentPage.template, dims.height, dims.width, theme]);
+  }, [currentPage.clipping, currentPage.heading, currentPage.template, dims.height, dims.width, theme]);
 
   const updateCurrentPage = (patch: Partial<typeof currentPage>) => {
     const pages = notebook.pages.map((p, i) => (i === pageIndex ? { ...p, ...patch } : p));
     onUpdateNotebook({ ...notebook, pages, updatedAt: Date.now() });
+  };
+
+  const handleStrokesChange = (next: InkStroke[], recordUndo = true) => {
+    const pid = currentPage.id;
+    if (recordUndo) {
+      setUndoStacks((u) => ({ ...u, [pid]: [...(u[pid] || []).slice(-29), currentPage.strokes] }));
+      setRedoStacks((r) => ({ ...r, [pid]: [] }));
+    }
+    updateCurrentPage({ strokes: next });
+  };
+
+  const handleUndo = () => {
+    const pid = currentPage.id;
+    const stack = undoStacks[pid] || [];
+    if (!stack.length) return;
+    const prev = stack[stack.length - 1];
+    setUndoStacks((u) => ({ ...u, [pid]: stack.slice(0, -1) }));
+    setRedoStacks((r) => ({ ...r, [pid]: [...(r[pid] || []), currentPage.strokes] }));
+    handleStrokesChange(prev, false);
+  };
+
+  const handleRedo = () => {
+    const pid = currentPage.id;
+    const stack = redoStacks[pid] || [];
+    if (!stack.length) return;
+    const next = stack[stack.length - 1];
+    setRedoStacks((r) => ({ ...r, [pid]: stack.slice(0, -1) }));
+    setUndoStacks((u) => ({ ...u, [pid]: [...(u[pid] || []), currentPage.strokes] }));
+    handleStrokesChange(next, false);
   };
 
   const addPage = () => {
@@ -185,8 +223,10 @@ export const SplitNotebookPane: React.FC<SplitNotebookPaneProps> = ({
             highlightColor={highlightColor}
             strokeSize={strokeSize}
             stylusOnly={stylusOnly}
-            onStrokesChange={(next: InkStroke[]) => updateCurrentPage({ strokes: next })}
+            onStrokesChange={(next: InkStroke[]) => handleStrokesChange(next)}
             onNotesChange={(next: StickyNote[]) => updateCurrentPage({ notes: next })}
+            onUndo={handleUndo}
+            onRedo={handleRedo}
           />
         </div>
       </div>
