@@ -1,6 +1,6 @@
 export type ThemeMode = 'paper' | 'sepia' | 'dark' | 'eink';
 
-export type ActiveTab = 'library' | 'papers' | 'calendar' | 'mail' | 'notebooks' | 'drive';
+export type ActiveTab = 'desk' | 'library' | 'papers' | 'calendar' | 'mail' | 'notebooks' | 'drive';
 
 export type WritingTool =
   | 'pen'
@@ -81,6 +81,7 @@ export interface PdfBook {
   id: string;
   title: string;
   author: string;
+  format?: 'pdf' | 'epub';
   source: 'local' | 'drive' | 'starter';
   folder?: string;
   driveFileId?: string;

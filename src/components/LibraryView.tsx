@@ -120,7 +120,7 @@ export const LibraryView: React.FC<LibraryViewProps> = ({
               Your Library
             </h1>
             <p className="mt-0.5 text-xs sm:text-sm" style={{ color: 'var(--text-secondary)' }}>
-              {books.length} {books.length === 1 ? 'PDF book' : 'PDF books'} ready for reading &amp; stylus markup
+              {books.length} {books.length === 1 ? 'book' : 'books'} (PDF &amp; EPUB) ready for reading &amp; stylus markup
             </p>
           </div>
 
@@ -128,7 +128,7 @@ export const LibraryView: React.FC<LibraryViewProps> = ({
             <input
               ref={fileInputRef}
               type="file"
-              accept="application/pdf,.pdf"
+              accept="application/pdf,.pdf,application/epub+zip,.epub"
               multiple
               className="hidden"
               onChange={(e) => {
@@ -160,7 +160,7 @@ export const LibraryView: React.FC<LibraryViewProps> = ({
               }}
             >
               <FileUp className="h-4 w-4" />
-              <span>{importing ? 'Importing...' : 'Import PDF'}</span>
+              <span>{importing ? 'Importing...' : 'Import PDF / EPUB'}</span>
             </button>
           </div>
         </div>

@@ -6,8 +6,10 @@ import {
   DailyPapersFeed,
   DriveFileItem,
   DriveFolderItem,
+  InkStroke,
   Notebook,
   PdfBook,
+  StickyNote,
   ThemeMode,
 } from './types';
 import {
@@ -31,6 +33,7 @@ import {
   extractPdfMetadataAndCover,
   generateStarterPdfBooks,
 } from './services/pdfUtils';
+import { parseEpubBook } from './services/epubUtils';
 import {
   createDriveFolder,
   downloadWorkspaceBackupFromDrive,
@@ -38,13 +41,17 @@ import {
   uploadWorkspaceBackupToDrive,
 } from './services/googleDrive';
 import { initGoogleAuth, setRuntimeClientId } from './services/googleAuth';
+import { DeskHomeView } from './components/DeskHomeView';
 import { LibraryView } from './components/LibraryView';
 import { PdfReaderView } from './components/PdfReaderView';
+import { EpubReaderView } from './components/EpubReaderView';
 import { NotebooksView } from './components/NotebooksView';
 import { DriveView } from './components/DriveView';
 import { DailyPapersView } from './components/DailyPapersView';
 import { CalendarView } from './components/CalendarView';
 import { MailView } from './components/MailView';
+import { QuickNoteModal } from './components/QuickNoteModal';
+import { CommandSearchModal } from './components/CommandSearchModal';
 import { ConfirmModal } from './components/ConfirmModal';
 import {
   BookOpen,
@@ -52,12 +59,19 @@ import {
   Cloud,
   Contrast,
   Download,
+  Home,
   Mail,
+  Maximize2,
+  Minimize2,
   Moon,
   Newspaper,
   NotebookPen,
+  PenLine,
+  Search,
   Sun,
   Sunset,
+  Wifi,
+  WifiOff,
 } from 'lucide-react';
 
 interface BeforeInstallPromptEvent extends Event {
@@ -66,7 +80,7 @@ interface BeforeInstallPromptEvent extends Event {
 }
 
 export function App() {
-  const [activeTab, setActiveTab] = useState<ActiveTab>('library');
+  const [activeTab, setActiveTab] = useState<ActiveTab>('desk');
   const [books, setBooks] = useState<PdfBook[]>([]);
   const [notebooks, setNotebooks] = useState<Notebook[]>([]);
   const [loading, setLoading] = useState<boolean>(true);
@@ -78,6 +92,16 @@ export function App() {
   const [activeBookId, setActiveBookId] = useState<string | null>(null);
   const [activeBookBytes, setActiveBookBytes] = useState<ArrayBuffer | null>(null);
   const [activeNotebookId, setActiveNotebookId] = useState<string | null>(null);
+
+  const [showQuickNote, setShowQuickNote] = useState<boolean>(false);
+  const [showCommandSearch, setShowCommandSearch] = useState<boolean>(false);
+  const [isOnline, setIsOnline] = useState<boolean>(
+    typeof navigator !== 'undefined' ? navigator.onLine : true
+  );
+  const [isFullscreen, setIsFullscreen] = useState<boolean>(false);
+  const [clockText, setClockText] = useState<string>(() =>
+    new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })
+  );
 
   const [prefs, setPrefs] = useState<AppPreferences>({
     theme: 'paper',
@@ -235,13 +259,17 @@ export function App() {
     });
   };
 
-  const handleOpenBook = async (book: PdfBook) => {
+  const handleOpenBook = async (book: PdfBook, targetPage?: number) => {
     const bytes = await getBookBytes(book.id);
     if (!bytes) {
-      showToast('PDF file data could not be loaded.');
+      showToast('Book file data could not be loaded.');
       return;
     }
-    const updated: PdfBook = { ...book, lastOpenedAt: Date.now() };
+    const updated: PdfBook = {
+      ...book,
+      currentPage: targetPage || book.currentPage,
+      lastOpenedAt: Date.now(),
+    };
     await saveBookMeta(updated);
     setBooks((prev) =>
       prev.map((b) => (b.id === book.id ? updated : b)).sort((a, b) => b.lastOpenedAt - a.lastOpenedAt)
@@ -256,11 +284,17 @@ export function App() {
   };
 
   const handleImportLocalFiles = async (files: FileList | File[]) => {
-    const list = Array.from(files).filter(
-      (f) => f.type === 'application/pdf' || f.name.toLowerCase().endsWith('.pdf')
-    );
+    const list = Array.from(files).filter((f) => {
+      const lower = f.name.toLowerCase();
+      return (
+        f.type === 'application/pdf' ||
+        lower.endsWith('.pdf') ||
+        f.type === 'application/epub+zip' ||
+        lower.endsWith('.epub')
+      );
+    });
     if (list.length === 0) {
-      showToast('Please choose one or more PDF files.');
+      showToast('Please choose one or more PDF or EPUB files.');
       return;
     }
 
@@ -271,24 +305,51 @@ export function App() {
     for (const file of list) {
       try {
         const bytes = await file.arrayBuffer();
-        const meta = await extractPdfMetadataAndCover(bytes);
+        const isEpub =
+          file.type === 'application/epub+zip' || file.name.toLowerCase().endsWith('.epub');
         const now = Date.now();
-        const cleanTitle = file.name.replace(/\.pdf$/i, '');
-        const book: PdfBook = {
-          id: `book_${now}_${Math.random().toString(36).slice(2, 7)}`,
-          title: cleanTitle,
-          author: 'Local PDF',
-          source: 'local',
-          fileSize: bytes.byteLength,
-          pageCount: meta.pageCount,
-          currentPage: 1,
-          bookmarks: [],
-          annotations: {},
-          coverDataUrl: meta.coverDataUrl,
-          createdAt: now,
-          updatedAt: now,
-          lastOpenedAt: now,
-        };
+        let book: PdfBook;
+
+        if (isEpub) {
+          const cleanTitle = file.name.replace(/\.epub$/i, '');
+          const parsed = await parseEpubBook(bytes, cleanTitle);
+          book = {
+            id: `book_${now}_${Math.random().toString(36).slice(2, 7)}`,
+            title: parsed.title,
+            author: parsed.author,
+            format: 'epub',
+            source: 'local',
+            fileSize: bytes.byteLength,
+            pageCount: parsed.chapters.length,
+            currentPage: 1,
+            bookmarks: [],
+            annotations: {},
+            coverDataUrl: parsed.coverDataUrl,
+            createdAt: now,
+            updatedAt: now,
+            lastOpenedAt: now,
+          };
+        } else {
+          const meta = await extractPdfMetadataAndCover(bytes);
+          const cleanTitle = file.name.replace(/\.pdf$/i, '');
+          book = {
+            id: `book_${now}_${Math.random().toString(36).slice(2, 7)}`,
+            title: cleanTitle,
+            author: 'Local PDF',
+            format: 'pdf',
+            source: 'local',
+            fileSize: bytes.byteLength,
+            pageCount: meta.pageCount,
+            currentPage: 1,
+            bookmarks: [],
+            annotations: {},
+            coverDataUrl: meta.coverDataUrl,
+            createdAt: now,
+            updatedAt: now,
+            lastOpenedAt: now,
+          };
+        }
+
         await saveBookWithBytes(book, bytes);
         setBooks((prev) => [book, ...prev]);
         importedCount += 1;
@@ -307,7 +368,7 @@ export function App() {
       setActiveBookBytes(firstBytes);
       setActiveBookId(firstBook.id);
     } else if (importedCount > 1) {
-      showToast(`Imported ${importedCount} PDF books to your shelf.`);
+      showToast(`Imported ${importedCount} books to your shelf.`);
     }
   };
 
@@ -675,6 +736,97 @@ export function App() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
+  // Tablet OS status listeners: live clock, online/offline, fullscreen, and Ctrl+K search
+  useEffect(() => {
+    const tick = window.setInterval(() => {
+      setClockText(new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }));
+    }, 30_000);
+    const onOnline = () => setIsOnline(true);
+    const onOffline = () => setIsOnline(false);
+    const onFs = () => setIsFullscreen(Boolean(document.fullscreenElement));
+    const onKey = (e: KeyboardEvent) => {
+      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'k') {
+        e.preventDefault();
+        setShowCommandSearch((v) => !v);
+      }
+    };
+    window.addEventListener('online', onOnline);
+    window.addEventListener('offline', onOffline);
+    document.addEventListener('fullscreenchange', onFs);
+    window.addEventListener('keydown', onKey);
+    return () => {
+      window.clearInterval(tick);
+      window.removeEventListener('online', onOnline);
+      window.removeEventListener('offline', onOffline);
+      document.removeEventListener('fullscreenchange', onFs);
+      window.removeEventListener('keydown', onKey);
+    };
+  }, []);
+
+  const toggleFullscreen = () => {
+    if (!document.fullscreenElement) {
+      document.documentElement.requestFullscreen?.().catch(() => {});
+    } else {
+      document.exitFullscreen?.().catch(() => {});
+    }
+  };
+
+  const handleSaveQuickNotePage = (
+    strokes: InkStroke[],
+    notes: StickyNote[],
+    label: string
+  ) => {
+    const now = Date.now();
+    const extraNotes: StickyNote[] = label
+      ? [
+          {
+            id: `qn_lbl_${now}`,
+            x: 0.06,
+            y: 0.04,
+            text: label,
+            color: 'amber',
+            createdAt: now,
+            updatedAt: now,
+          },
+          ...notes,
+        ]
+      : notes;
+
+    const existing = notebooks.find(
+      (n) => n.title.toLowerCase() === 'quick scratchpad' || n.folder === 'Quick Notes'
+    );
+    const newPage = {
+      id: `pg_qn_${now}`,
+      template: 'lined' as const,
+      strokes,
+      notes: extraNotes,
+    };
+
+    if (existing) {
+      const updated: Notebook = {
+        ...existing,
+        pages: [...existing.pages, newPage],
+        currentPageIndex: existing.pages.length,
+        updatedAt: now,
+      };
+      handleUpdateNotebook(updated);
+      showToast(`Saved Quick Note to "${existing.title}" (Page ${updated.pages.length}).`);
+    } else {
+      const created: Notebook = {
+        id: `nb_qn_${now}`,
+        title: 'Quick Scratchpad',
+        folder: 'Quick Notes',
+        coverTone: 'charcoal',
+        pages: [newPage],
+        currentPageIndex: 0,
+        createdAt: now,
+        updatedAt: now,
+      };
+      handleCreateNotebook(created);
+      showToast('Saved Quick Note into a new Quick Scratchpad notebook.');
+    }
+  };
+
   const activeBook = books.find((b) => b.id === activeBookId) || null;
   const isFullscreenWorkspace = Boolean(
     (activeBook && activeBookBytes) || (activeTab === 'notebooks' && activeNotebookId)
@@ -713,15 +865,16 @@ export function App() {
                   Duet Scribe
                 </div>
                 <div className="mt-1 text-[11px]" style={{ color: 'var(--text-muted)' }}>
-                  Paper &amp; PDF Studio
+                  Tablet Paper OS
                 </div>
               </div>
             </div>
 
             {/* Primary Nav */}
-            <nav className="mt-6 space-y-1" aria-label="Main navigation">
+            <nav className="mt-5 space-y-1" aria-label="Main navigation">
               {(
                 [
+                  { id: 'desk', label: 'Desk', icon: Home },
                   { id: 'library', label: 'Library', icon: BookOpen, badge: books.length },
                   {
                     id: 'papers',
@@ -751,7 +904,7 @@ export function App() {
                       setActiveBookId(null);
                       setActiveNotebookId(null);
                     }}
-                    className="flex w-full items-center justify-between rounded-xl px-3 py-2.5 text-sm font-medium transition"
+                    className="flex w-full items-center justify-between rounded-xl px-3 py-2 text-sm font-medium transition"
                     style={{
                       backgroundColor: active ? 'var(--accent)' : 'transparent',
                       color: active ? 'var(--accent-contrast)' : 'var(--text-secondary)',
@@ -842,119 +995,205 @@ export function App() {
         </aside>
       )}
 
-      {/* Main Content Stage */}
-      <main className="relative flex-1 overflow-hidden">
-        {activeBook && activeBookBytes ? (
-          <PdfReaderView
-            book={activeBook}
-            pdfBytes={activeBookBytes}
-            linkedNotebook={
-              notebooks.find(
-                (n) => n.id === `nb_book_${activeBook.id}` || n.title === `Notes — ${activeBook.title}`
-              ) || null
-            }
-            theme={prefs.theme}
-            stylusOnly={prefs.stylusOnly}
-            toolbarSide={prefs.toolbarSide}
-            onEnsureBookNotebook={ensureBookNotebook}
-            onUpdateNotebook={handleUpdateNotebook}
-            onToggleStylusOnly={() => updatePrefs({ stylusOnly: !prefs.stylusOnly })}
-            onToggleToolbarSide={() =>
-              updatePrefs({ toolbarSide: prefs.toolbarSide === 'right' ? 'left' : 'right' })
-            }
-            onUpdateBook={handleUpdateBook}
-            onBack={() => {
-              setActiveBookId(null);
-              setActiveBookBytes(null);
+      {/* Main Content Column (Tablet Status Bar + Active View) */}
+      <main className="relative flex flex-1 flex-col overflow-hidden">
+        {/* Whisper-thin Tablet OS Status Strip */}
+        {!isFullscreenWorkspace && (
+          <div
+            className="flex h-9 shrink-0 items-center justify-between border-b px-4 text-[11px]"
+            style={{
+              backgroundColor: 'var(--bg-surface)',
+              borderColor: 'var(--border-hairline)',
+              color: 'var(--text-muted)',
             }}
-            onSaveToDrive={(filename, bytes) => requestSavePdfToDrive(filename, bytes)}
-            onToast={showToast}
-          />
-        ) : activeTab === 'library' ? (
-          <LibraryView
-            books={books}
-            loading={loading}
-            latestEdition={dailyFeed?.editions?.[0] || null}
-            onOpenDailyPaper={(editionId) => {
-              if (editionId) setSelectedEditionId(editionId);
-              setActiveTab('papers');
-            }}
-            onOpenBook={(b) => void handleOpenBook(b)}
-            onImportLocalFiles={handleImportLocalFiles}
-            onOpenDriveTab={() => setActiveTab('drive')}
-            onDeleteBook={requestDeleteBook}
-          />
-        ) : activeTab === 'papers' ? (
-          <DailyPapersView
-            feed={dailyFeed}
-            loadingFeed={loadingFeed}
-            selectedEditionId={selectedEditionId}
-            theme={prefs.theme}
-            stylusOnly={prefs.stylusOnly}
-            toolbarSide={prefs.toolbarSide}
-            onSelectEditionId={setSelectedEditionId}
-            onRefreshFeed={loadDailyPapers}
-            onToggleStylusOnly={() => updatePrefs({ stylusOnly: !prefs.stylusOnly })}
-            onToggleToolbarSide={() =>
-              updatePrefs({ toolbarSide: prefs.toolbarSide === 'right' ? 'left' : 'right' })
-            }
-            onSavePaperToDrive={(filename, bytes) => requestSavePdfToDrive(filename, bytes)}
-            onRequestConfirm={setConfirmDialog}
-            onToast={showToast}
-          />
-        ) : activeTab === 'calendar' ? (
-          <CalendarView
-            onRequestConfirm={setConfirmDialog}
-            onToast={showToast}
-          />
-        ) : activeTab === 'mail' ? (
-          <MailView
-            onRequestConfirm={setConfirmDialog}
-            onImportPdfAttachment={handleImportEmailPdfAttachment}
-            onToast={showToast}
-          />
-        ) : activeTab === 'notebooks' ? (
-          <NotebooksView
-            notebooks={notebooks}
-            activeNotebookId={activeNotebookId}
-            theme={prefs.theme}
-            stylusOnly={prefs.stylusOnly}
-            toolbarSide={prefs.toolbarSide}
-            onSelectNotebook={setActiveNotebookId}
-            onCreateNotebook={handleCreateNotebook}
-            onUpdateNotebook={handleUpdateNotebook}
-            onDeleteNotebook={requestDeleteNotebook}
-            onToggleStylusOnly={() => updatePrefs({ stylusOnly: !prefs.stylusOnly })}
-            onToggleToolbarSide={() =>
-              updatePrefs({ toolbarSide: prefs.toolbarSide === 'right' ? 'left' : 'right' })
-            }
-            onSaveNotebookToDrive={(nb, bytes) =>
-              requestSavePdfToDrive(`${nb.title}.pdf`, bytes, nb)
-            }
-            onToast={showToast}
-          />
-        ) : (
-          <DriveView
-            notebooks={notebooks}
-            existingDriveFileIds={books
-              .map((b) => b.driveFileId)
-              .filter((id): id is string => Boolean(id))}
-            savedClientId={prefs.googleClientId}
-            sendToFolderId={prefs.sendToFolderId}
-            sendToFolderName={prefs.sendToFolderName}
-            onSaveClientId={(clientId) => updatePrefs({ googleClientId: clientId })}
-            onSetSendToFolder={(folder) =>
-              updatePrefs({ sendToFolderId: folder.id, sendToFolderName: folder.name })
-            }
-            onRequestCreateSendToFolder={requestCreateSendToFolder}
-            onBackupWorkspaceToDrive={requestBackupWorkspaceToDrive}
-            onRestoreWorkspaceFromDrive={handleRestoreWorkspaceFromDrive}
-            onImportDrivePdf={handleImportDrivePdf}
-            onBatchImportComplete={handleBatchImportComplete}
-            onExportNotebookToDrive={handleExportNotebookFromDriveTab}
-            onToast={showToast}
-          />
+          >
+            <div className="flex items-center gap-2.5">
+              <span className="font-semibold tabular-nums" style={{ color: 'var(--text-primary)' }}>
+                {clockText}
+              </span>
+              <span className="inline-flex items-center gap-1">
+                {isOnline ? <Wifi className="h-3 w-3" /> : <WifiOff className="h-3 w-3 text-amber-600" />}
+                <span className="hidden sm:inline">{isOnline ? 'Online' : 'Offline Ready'}</span>
+              </span>
+            </div>
+
+            <div className="flex items-center gap-1.5">
+              <button
+                type="button"
+                onClick={() => setShowCommandSearch(true)}
+                className="inline-flex items-center gap-1.5 rounded-lg border px-2 py-1 text-[11px] hover:bg-black/5"
+                style={{ borderColor: 'var(--border-hairline)', color: 'var(--text-secondary)' }}
+              >
+                <Search className="h-3 w-3" />
+                <span className="hidden sm:inline">Search</span>
+                <kbd className="hidden text-[9px] opacity-70 md:inline">Ctrl+K</kbd>
+              </button>
+
+              <button
+                type="button"
+                onClick={() => setShowQuickNote(true)}
+                className="inline-flex items-center gap-1 rounded-lg border px-2 py-1 text-[11px] font-medium hover:bg-black/5"
+                style={{ borderColor: 'var(--border-hairline)', color: 'var(--text-primary)' }}
+              >
+                <PenLine className="h-3 w-3" />
+                <span>Quick Note</span>
+              </button>
+
+              <button
+                type="button"
+                onClick={toggleFullscreen}
+                title={isFullscreen ? 'Exit Fullscreen' : 'Fullscreen Focus Mode'}
+                aria-label="Toggle Fullscreen"
+                className="rounded-lg border p-1 hover:bg-black/5"
+                style={{ borderColor: 'var(--border-hairline)' }}
+              >
+                {isFullscreen ? <Minimize2 className="h-3.5 w-3.5" /> : <Maximize2 className="h-3.5 w-3.5" />}
+              </button>
+            </div>
+          </div>
         )}
+
+        <div className="relative flex-1 overflow-hidden">
+          {activeBook && activeBookBytes ? (
+            activeBook.format === 'epub' ? (
+              <EpubReaderView
+                book={activeBook}
+                epubBytes={activeBookBytes}
+                theme={prefs.theme}
+                onUpdateBook={handleUpdateBook}
+                onBack={() => {
+                  setActiveBookId(null);
+                  setActiveBookBytes(null);
+                }}
+                onToast={showToast}
+              />
+            ) : (
+              <PdfReaderView
+                book={activeBook}
+                pdfBytes={activeBookBytes}
+                linkedNotebook={
+                  notebooks.find(
+                    (n) =>
+                      n.id === `nb_book_${activeBook.id}` ||
+                      n.title === `Notes — ${activeBook.title}`
+                  ) || null
+                }
+                theme={prefs.theme}
+                stylusOnly={prefs.stylusOnly}
+                toolbarSide={prefs.toolbarSide}
+                onEnsureBookNotebook={ensureBookNotebook}
+                onUpdateNotebook={handleUpdateNotebook}
+                onToggleStylusOnly={() => updatePrefs({ stylusOnly: !prefs.stylusOnly })}
+                onToggleToolbarSide={() =>
+                  updatePrefs({ toolbarSide: prefs.toolbarSide === 'right' ? 'left' : 'right' })
+                }
+                onUpdateBook={handleUpdateBook}
+                onBack={() => {
+                  setActiveBookId(null);
+                  setActiveBookBytes(null);
+                }}
+                onSaveToDrive={(filename, bytes) => requestSavePdfToDrive(filename, bytes)}
+                onToast={showToast}
+              />
+            )
+          ) : activeTab === 'desk' ? (
+            <DeskHomeView
+              books={books}
+              notebooks={notebooks}
+              latestEdition={dailyFeed?.editions?.[0] || null}
+              theme={prefs.theme}
+              onNavigate={(tab) => setActiveTab(tab)}
+              onOpenBook={(b) => void handleOpenBook(b)}
+              onOpenNotebook={(id) => {
+                setActiveNotebookId(id);
+                setActiveTab('notebooks');
+              }}
+              onOpenQuickNote={() => setShowQuickNote(true)}
+              onOpenSearch={() => setShowCommandSearch(true)}
+            />
+          ) : activeTab === 'library' ? (
+            <LibraryView
+              books={books}
+              loading={loading}
+              latestEdition={dailyFeed?.editions?.[0] || null}
+              onOpenDailyPaper={(editionId) => {
+                if (editionId) setSelectedEditionId(editionId);
+                setActiveTab('papers');
+              }}
+              onOpenBook={(b) => void handleOpenBook(b)}
+              onImportLocalFiles={handleImportLocalFiles}
+              onOpenDriveTab={() => setActiveTab('drive')}
+              onDeleteBook={requestDeleteBook}
+            />
+          ) : activeTab === 'papers' ? (
+            <DailyPapersView
+              feed={dailyFeed}
+              loadingFeed={loadingFeed}
+              selectedEditionId={selectedEditionId}
+              theme={prefs.theme}
+              stylusOnly={prefs.stylusOnly}
+              toolbarSide={prefs.toolbarSide}
+              onSelectEditionId={setSelectedEditionId}
+              onRefreshFeed={loadDailyPapers}
+              onToggleStylusOnly={() => updatePrefs({ stylusOnly: !prefs.stylusOnly })}
+              onToggleToolbarSide={() =>
+                updatePrefs({ toolbarSide: prefs.toolbarSide === 'right' ? 'left' : 'right' })
+              }
+              onSavePaperToDrive={(filename, bytes) => requestSavePdfToDrive(filename, bytes)}
+              onRequestConfirm={setConfirmDialog}
+              onToast={showToast}
+            />
+          ) : activeTab === 'calendar' ? (
+            <CalendarView onRequestConfirm={setConfirmDialog} onToast={showToast} />
+          ) : activeTab === 'mail' ? (
+            <MailView
+              onRequestConfirm={setConfirmDialog}
+              onImportPdfAttachment={handleImportEmailPdfAttachment}
+              onToast={showToast}
+            />
+          ) : activeTab === 'notebooks' ? (
+            <NotebooksView
+              notebooks={notebooks}
+              activeNotebookId={activeNotebookId}
+              theme={prefs.theme}
+              stylusOnly={prefs.stylusOnly}
+              toolbarSide={prefs.toolbarSide}
+              onSelectNotebook={setActiveNotebookId}
+              onCreateNotebook={handleCreateNotebook}
+              onUpdateNotebook={handleUpdateNotebook}
+              onDeleteNotebook={requestDeleteNotebook}
+              onToggleStylusOnly={() => updatePrefs({ stylusOnly: !prefs.stylusOnly })}
+              onToggleToolbarSide={() =>
+                updatePrefs({ toolbarSide: prefs.toolbarSide === 'right' ? 'left' : 'right' })
+              }
+              onSaveNotebookToDrive={(nb, bytes) =>
+                requestSavePdfToDrive(`${nb.title}.pdf`, bytes, nb)
+              }
+              onToast={showToast}
+            />
+          ) : (
+            <DriveView
+              notebooks={notebooks}
+              existingDriveFileIds={books
+                .map((b) => b.driveFileId)
+                .filter((id): id is string => Boolean(id))}
+              savedClientId={prefs.googleClientId}
+              sendToFolderId={prefs.sendToFolderId}
+              sendToFolderName={prefs.sendToFolderName}
+              onSaveClientId={(clientId) => updatePrefs({ googleClientId: clientId })}
+              onSetSendToFolder={(folder) =>
+                updatePrefs({ sendToFolderId: folder.id, sendToFolderName: folder.name })
+              }
+              onRequestCreateSendToFolder={requestCreateSendToFolder}
+              onBackupWorkspaceToDrive={requestBackupWorkspaceToDrive}
+              onRestoreWorkspaceFromDrive={handleRestoreWorkspaceFromDrive}
+              onImportDrivePdf={handleImportDrivePdf}
+              onBatchImportComplete={handleBatchImportComplete}
+              onExportNotebookToDrive={handleExportNotebookFromDriveTab}
+              onToast={showToast}
+            />
+          )}
+        </div>
       </main>
 
       {/* Mobile / Portrait Bottom Navigation Bar */}
@@ -968,6 +1207,7 @@ export function App() {
         >
           {(
             [
+              ['desk', 'Desk', Home],
               ['library', 'Shelf', BookOpen],
               ['papers', 'Papers', Newspaper],
               ['calendar', 'Cal', Calendar],
@@ -982,7 +1222,7 @@ export function App() {
                 key={id}
                 type="button"
                 onClick={() => setActiveTab(id)}
-                className="flex flex-col items-center gap-0.5 rounded-xl px-2 py-1 text-[10px] font-medium"
+                className="flex flex-col items-center gap-0.5 rounded-xl px-1.5 py-1 text-[9px] font-medium"
                 style={{
                   color: active ? 'var(--text-primary)' : 'var(--text-muted)',
                 }}
@@ -992,35 +1232,38 @@ export function App() {
               </button>
             );
           })}
-          <button
-            type="button"
-            onClick={() =>
-              cycleTheme(
-                prefs.theme === 'paper'
-                  ? 'sepia'
-                  : prefs.theme === 'sepia'
-                    ? 'dark'
-                    : prefs.theme === 'dark'
-                      ? 'eink'
-                      : 'paper'
-              )
-            }
-            className="flex flex-col items-center gap-0.5 rounded-xl px-2 py-1 text-[10px] font-medium"
-            style={{ color: 'var(--text-muted)' }}
-          >
-            {prefs.theme === 'eink' ? (
-              <Contrast className="h-4 w-4" />
-            ) : prefs.theme === 'dark' ? (
-              <Moon className="h-4 w-4" />
-            ) : prefs.theme === 'sepia' ? (
-              <Sunset className="h-4 w-4" />
-            ) : (
-              <Sun className="h-4 w-4" />
-            )}
-            <span>Theme</span>
-          </button>
         </nav>
       )}
+
+      {/* Global Quick Note Scratchpad */}
+      <QuickNoteModal
+        open={showQuickNote}
+        theme={prefs.theme}
+        stylusOnly={prefs.stylusOnly}
+        onClose={() => setShowQuickNote(false)}
+        onSavePage={handleSaveQuickNotePage}
+      />
+
+      {/* Global Ctrl+K Command & Search Palette */}
+      <CommandSearchModal
+        open={showCommandSearch}
+        books={books}
+        notebooks={notebooks}
+        dailyFeed={dailyFeed}
+        onClose={() => setShowCommandSearch(false)}
+        onOpenBook={(book, pg) => void handleOpenBook(book, pg)}
+        onOpenNotebook={(id) => {
+          setActiveNotebookId(id);
+          setActiveTab('notebooks');
+        }}
+        onOpenDailyPaper={(editionId) => {
+          if (editionId) setSelectedEditionId(editionId);
+          setActiveTab('papers');
+        }}
+        onNavigate={(tab) => setActiveTab(tab)}
+        onSelectTheme={cycleTheme}
+        onToggleFullscreen={toggleFullscreen}
+      />
 
       {/* Confirmation Dialog */}
       <ConfirmModal dialog={confirmDialog} onClose={() => setConfirmDialog(null)} />

@@ -22,9 +22,10 @@
   "file_handlers": [
     {
       "action": "./",
-      "name": "Open PDF in Duet Scribe",
+      "name": "Open Book in Duet Scribe",
       "accept": {
-        "application/pdf": [".pdf"]
+        "application/pdf": [".pdf"],
+        "application/epub+zip": [".epub"]
       },
       "launch_type": "single-client"
     }

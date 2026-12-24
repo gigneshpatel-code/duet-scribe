@@ -15,6 +15,7 @@ import {
 } from '../services/pdfUtils';
 import { InkLayer } from './InkLayer';
 import { WritingToolbar } from './WritingToolbar';
+import { NotebookThumb } from './NotebookThumb';
 import {
   ArrowLeft,
   ChevronLeft,
@@ -238,30 +239,45 @@ export const NotebooksView: React.FC<NotebooksViewProps> = ({
                         onSelectNotebook(nb.id);
                       }
                     }}
-                    className="relative flex aspect-[3/4] cursor-pointer flex-col justify-between overflow-hidden rounded-r-2xl rounded-l-[5px] p-5 transition-transform duration-200 group-hover:-translate-y-1"
+                    className="relative flex aspect-[3/4] cursor-pointer flex-col justify-between overflow-hidden rounded-r-2xl rounded-l-[5px] p-4 transition-transform duration-200 group-hover:-translate-y-1"
                     style={{
                       backgroundColor: cover.bg,
+                      backgroundImage:
+                        'repeating-linear-gradient(45deg, rgba(255,255,255,0.03) 0px, rgba(255,255,255,0.03) 1px, transparent 1px, transparent 4px)',
                       color: cover.text,
                       boxShadow: 'var(--shadow-book)',
                     }}
                   >
-                    {/* Notebook binding spine */}
+                    {/* Notebook cloth spine with subtle stitched crease */}
                     <div
-                      className="pointer-events-none absolute inset-y-0 left-0 w-4"
+                      className="pointer-events-none absolute inset-y-0 left-0 w-4 border-r border-black/15"
                       style={{ backgroundColor: cover.stripe }}
                     />
-                    <div className="pl-3">
-                      <span className="text-[10px] font-semibold tracking-widest uppercase opacity-75">
+                    {/* Bookmark ribbon */}
+                    <div
+                      className="pointer-events-none absolute top-0 right-4 h-7 w-2.5 shadow-sm"
+                      style={{
+                        backgroundColor: nb.coverTone === 'terracotta' ? '#E5C998' : '#A94438',
+                        clipPath: 'polygon(0 0, 100% 0, 100% 100%, 50% 78%, 0 100%)',
+                      }}
+                    />
+
+                    <div className="pl-3.5">
+                      <span className="text-[9px] font-semibold tracking-[0.18em] uppercase opacity-75">
                         {nb.folder}
                       </span>
-                    </div>
-                    <div className="pl-3">
-                      <div className="font-serif-scribe line-clamp-3 text-xl font-medium leading-snug">
+                      <div className="font-serif-scribe mt-1 line-clamp-2 text-base font-semibold leading-snug">
                         {nb.title}
                       </div>
-                      <div className="mt-2 text-[11px] opacity-75">
-                        {nb.pages.length} {nb.pages.length === 1 ? 'page' : 'pages'} • {tpl}
-                      </div>
+                    </div>
+
+                    {/* Live Page 1 Handwritten Preview Window */}
+                    <div className="ml-3.5 mt-2 flex-1 overflow-hidden rounded-md border border-black/20 bg-white/95 shadow-inner">
+                      <NotebookThumb page={nb.pages[0]} />
+                    </div>
+
+                    <div className="mt-2 pl-3.5 text-[10px] opacity-80">
+                      {nb.pages.length} {nb.pages.length === 1 ? 'page' : 'pages'} • {tpl}
                     </div>
 
                     <button
