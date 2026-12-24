@@ -81,6 +81,102 @@ export async function listDrivePdfFiles(
   return data.files || [];
 }
 
+export async function findDriveFolderByName(
+  name = 'Send to Duet Scribe',
+  options: { interactive?: boolean } = { interactive: false }
+): Promise<DriveFolderItem | null> {
+  const escaped = name.replace(/\\/g, '\\\\').replace(/'/g, "\\'");
+  const params = new URLSearchParams({
+    q: `mimeType = 'application/vnd.google-apps.folder' and name = '${escaped}' and trashed = false`,
+    fields: 'files(id,name,modifiedTime)',
+    pageSize: '5',
+  });
+  const data = await fetchWorkspaceApi<{ files?: DriveFolderItem[] }>(
+    `https://www.googleapis.com/drive/v3/files?${params.toString()}`,
+    {},
+    options
+  );
+  return data.files?.[0] || null;
+}
+
+export async function createDriveFolder(
+  name = 'Send to Duet Scribe'
+): Promise<DriveFolderItem> {
+  return fetchWorkspaceApi<DriveFolderItem>(
+    'https://www.googleapis.com/drive/v3/files?fields=id,name,modifiedTime',
+    {
+      method: 'POST',
+      body: JSON.stringify({
+        name,
+        mimeType: 'application/vnd.google-apps.folder',
+      }),
+    },
+    { interactive: true }
+  );
+}
+
+export async function collectPdfsInFolderRecursive(
+  rootFolderId: string,
+  rootFolderName: string,
+  maxDepth = 3
+): Promise<Array<{ file: DriveFileItem; folderName: string }>> {
+  const collected: Array<{ file: DriveFileItem; folderName: string }> = [];
+  const seenFileIds = new Set<string>();
+
+  const visit = async (folderId: string, folderLabel: string, depth: number) => {
+    const safeId = folderId.replace(/\\/g, '\\\\').replace(/'/g, "\\'");
+    const params = new URLSearchParams({
+      q: `'${safeId}' in parents and trashed = false`,
+      fields: 'files(id,name,mimeType,modifiedTime,size,shortcutDetails)',
+      orderBy: 'modifiedTime desc',
+      pageSize: '100',
+    });
+
+    const data = await fetchWorkspaceApi<{ files?: DriveFileItem[] }>(
+      `https://www.googleapis.com/drive/v3/files?${params.toString()}`,
+      {},
+      { interactive: true }
+    );
+
+    const subfolders: DriveFileItem[] = [];
+
+    for (const item of data.files || []) {
+      if (item.mimeType === 'application/pdf') {
+        if (!seenFileIds.has(item.id)) {
+          seenFileIds.add(item.id);
+          collected.push({ file: item, folderName: folderLabel });
+        }
+      } else if (
+        item.mimeType === 'application/vnd.google-apps.shortcut' &&
+        item.shortcutDetails?.targetMimeType === 'application/pdf' &&
+        item.shortcutDetails.targetId
+      ) {
+        const targetId = item.shortcutDetails.targetId;
+        if (!seenFileIds.has(targetId)) {
+          seenFileIds.add(targetId);
+          collected.push({
+            file: {
+              ...item,
+              id: targetId,
+              mimeType: 'application/pdf',
+            },
+            folderName: folderLabel,
+          });
+        }
+      } else if (item.mimeType === 'application/vnd.google-apps.folder' && depth < maxDepth) {
+        subfolders.push(item);
+      }
+    }
+
+    for (const sub of subfolders) {
+      await visit(sub.id, sub.name, depth + 1);
+    }
+  };
+
+  await visit(rootFolderId, rootFolderName, 0);
+  return collected;
+}
+
 export async function downloadDrivePdfBytes(fileId: string): Promise<ArrayBuffer> {
   const token = await getAccessToken({ interactive: true });
   const res = await fetch(

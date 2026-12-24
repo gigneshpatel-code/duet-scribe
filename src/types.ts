@@ -104,6 +104,10 @@ export interface DriveFileItem {
   webViewLink?: string;
   parents?: string[];
   parentId?: string;
+  shortcutDetails?: {
+    targetId: string;
+    targetMimeType: string;
+  };
 }
 
 export interface DriveFolderItem {
@@ -117,6 +121,8 @@ export interface AppPreferences {
   stylusOnly: boolean;
   toolbarSide: 'left' | 'right';
   googleClientId?: string;
+  sendToFolderId?: string;
+  sendToFolderName?: string;
 }
 
 export interface ConfirmDialogState {

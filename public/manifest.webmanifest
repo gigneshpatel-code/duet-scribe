@@ -1,7 +1,7 @@
 {
   "name": "Duet Scribe",
   "short_name": "Duet Scribe",
-  "description": "Digital paper notebooks, PDF book reader with stylus annotations, and Google Drive library for Chromebook Duet.",
+  "description": "Digital paper notebooks, PDF book reader with stylus annotations, Daily Papers, and Google Drive library for Chromebook Duet.",
   "start_url": "./",
   "scope": "./",
   "display": "standalone",
@@ -14,6 +14,19 @@
       "sizes": "any",
       "type": "image/svg+xml",
       "purpose": "any maskable"
+    }
+  ],
+  "launch_handler": {
+    "client_mode": ["focus-existing", "auto"]
+  },
+  "file_handlers": [
+    {
+      "action": "./",
+      "name": "Open PDF in Duet Scribe",
+      "accept": {
+        "application/pdf": [".pdf"]
+      },
+      "launch_type": "single-client"
     }
   ]
 }

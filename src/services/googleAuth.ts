@@ -58,9 +58,10 @@ declare global {
   }
 }
 
-// Least-privilege scopes for Google Picker, Drive PDFs, and read-only Google Calendar briefing.
+// Scopes for Drive Send-to folder sync, Picker, saving notebooks/PDFs, and read-only Calendar diary.
 export const SCOPES: string[] = [
   'https://www.googleapis.com/auth/drive.file',
+  'https://www.googleapis.com/auth/drive.readonly',
   'https://www.googleapis.com/auth/drive.metadata.readonly',
   'https://www.googleapis.com/auth/calendar.events.readonly',
 ];

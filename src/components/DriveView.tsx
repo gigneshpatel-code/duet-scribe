@@ -11,7 +11,9 @@ import {
   setRuntimeClientId,
 } from '../services/googleAuth';
 import {
+  collectPdfsInFolderRecursive,
   downloadDrivePdfBytes,
+  findDriveFolderByName,
   listDriveFolders,
   listDrivePdfFiles,
   openGoogleDrivePdfPicker,
@@ -26,7 +28,10 @@ import {
   CloudUpload,
   Folder,
   FolderOpen,
+  FolderPlus,
   FolderSearch,
+  Inbox,
+  Laptop,
   Loader2,
   RefreshCw,
   Search,
@@ -36,8 +41,13 @@ import {
 
 interface DriveViewProps {
   notebooks: Notebook[];
+  existingDriveFileIds: string[];
   savedClientId?: string;
+  sendToFolderId?: string;
+  sendToFolderName?: string;
   onSaveClientId: (clientId: string) => void;
+  onSetSendToFolder: (folder: { id: string; name: string }) => void;
+  onRequestCreateSendToFolder: (onCreated: (folder: DriveFolderItem) => void) => void;
   onImportDrivePdf: (
     file: DriveFileItem,
     bytes: ArrayBuffer,
@@ -58,8 +68,13 @@ function formatFileSize(sizeStr?: string): string {
 
 export const DriveView: React.FC<DriveViewProps> = ({
   notebooks,
+  existingDriveFileIds,
   savedClientId,
+  sendToFolderId,
+  sendToFolderName,
   onSaveClientId,
+  onSetSendToFolder,
+  onRequestCreateSendToFolder,
   onImportDrivePdf,
   onBatchImportComplete,
   onExportNotebookToDrive,
@@ -82,6 +97,7 @@ export const DriveView: React.FC<DriveViewProps> = ({
   const [selectedIds, setSelectedIds] = useState<Set<string>>(new Set());
   const [search, setSearch] = useState('');
   const [loading, setLoading] = useState(false);
+  const [syncingInbox, setSyncingInbox] = useState(false);
   const [busyFileId, setBusyFileId] = useState<string | null>(null);
   const [batchProgress, setBatchProgress] = useState<{
     current: number;
@@ -89,6 +105,11 @@ export const DriveView: React.FC<DriveViewProps> = ({
     currentName: string;
   } | null>(null);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
+
+  const existingDriveSet = useMemo(
+    () => new Set(existingDriveFileIds),
+    [existingDriveFileIds]
+  );
 
   const folderNameById = useMemo(() => {
     const map = new Map<string, string>();
@@ -115,6 +136,18 @@ export const DriveView: React.FC<DriveViewProps> = ({
       setFiles(fileList);
       setFolders(folderList);
       setConnected(true);
+
+      // Auto-discover an existing "Send to Duet Scribe" folder if not set yet
+      if (!sendToFolderId) {
+        const match =
+          folderList.find((f) => f.name.toLowerCase() === 'send to duet scribe') ||
+          (await findDriveFolderByName('Send to Duet Scribe', { interactive: false }).catch(
+            () => null
+          ));
+        if (match) {
+          onSetSendToFolder({ id: match.id, name: match.name });
+        }
+      }
     } catch (err) {
       const msg = err instanceof Error ? err.message : String(err);
       if (msg.includes('Not authenticated') || msg.includes('401 Unauthorized')) {
@@ -141,11 +174,14 @@ export const DriveView: React.FC<DriveViewProps> = ({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [savedClientId]);
 
-  const handleAuthorize = async () => {
+  const handleAuthorize = async (forceConsent = false) => {
     setErrorMsg(null);
     setLoading(true);
     try {
-      await getAccessToken({ interactive: true });
+      await getAccessToken({
+        interactive: true,
+        prompt: forceConsent ? 'consent' : undefined,
+      });
       setConnected(true);
       await loadDriveContents(search, selectedFolder, false, true);
     } catch (err) {
@@ -188,25 +224,28 @@ export const DriveView: React.FC<DriveViewProps> = ({
     onToast('Google Client ID saved. Click Connect Google Drive to sign in.');
   };
 
-  const importBatch = async (items: DriveFileItem[], defaultFolderName?: string) => {
-    if (items.length === 0) return;
+  const importBatch = async (
+    entries: Array<{ file: DriveFileItem; folderName?: string }>,
+    summaryFolderName?: string
+  ) => {
+    if (entries.length === 0) return;
     setErrorMsg(null);
-    const isSingle = items.length === 1;
+    const isSingle = entries.length === 1;
     let importedCount = 0;
     let permissionErrorCount = 0;
     let lastError: string | null = null;
 
-    setBatchProgress({ current: 0, total: items.length, currentName: items[0].name });
+    setBatchProgress({ current: 0, total: entries.length, currentName: entries[0].file.name });
 
     try {
-      for (let i = 0; i < items.length; i++) {
-        const file = items[i];
-        setBatchProgress({ current: i + 1, total: items.length, currentName: file.name });
+      for (let i = 0; i < entries.length; i++) {
+        const { file, folderName } = entries[i];
+        setBatchProgress({ current: i + 1, total: entries.length, currentName: file.name });
         setBusyFileId(file.id);
         try {
           const bytes = await downloadDrivePdfBytes(file.id);
           const resolvedFolder =
-            defaultFolderName ||
+            folderName ||
             (file.parentId ? folderNameById.get(file.parentId) : undefined) ||
             (file.parents && file.parents[0] ? folderNameById.get(file.parents[0]) : undefined);
           await onImportDrivePdf(file, bytes, {
@@ -221,7 +260,7 @@ export const DriveView: React.FC<DriveViewProps> = ({
             setErrorMsg(msg);
             break;
           }
-          if (msg.includes('per-file permission')) {
+          if (msg.includes('per-file permission') || msg.includes('403')) {
             permissionErrorCount += 1;
           }
           lastError = msg;
@@ -235,20 +274,48 @@ export const DriveView: React.FC<DriveViewProps> = ({
 
     if (permissionErrorCount > 0) {
       setErrorMsg(
-        `${permissionErrorCount} PDF(s) need per-file permission. Click "${
-          selectedFolder
-            ? `Pick Multiple PDFs in ${selectedFolder.name}`
-            : 'Pick Multiple PDFs from Drive'
-        }" to select them all at once in Google Picker.`
+        `Google Drive read permission is needed to download ${permissionErrorCount} PDF(s) directly. Click "Re-authorize Drive Access" below once so Send-to-Folder sync can download PDFs without Picker.`
       );
     } else if (lastError && importedCount === 0) {
       setErrorMsg(lastError);
     }
 
-    if (importedCount > 1) {
-      onBatchImportComplete(importedCount, defaultFolderName);
-    } else if (importedCount === 1 && !isSingle) {
-      onBatchImportComplete(1, defaultFolderName);
+    if (importedCount > 1 || (importedCount === 1 && !isSingle)) {
+      onBatchImportComplete(importedCount, summaryFolderName);
+    }
+  };
+
+  const handleSyncSendToInbox = async () => {
+    if (!sendToFolderId) return;
+    setSyncingInbox(true);
+    setErrorMsg(null);
+    const targetName = sendToFolderName || 'Send to Duet Scribe';
+
+    try {
+      const found = await collectPdfsInFolderRecursive(sendToFolderId, targetName, 3);
+      if (found.length === 0) {
+        onToast(`No PDFs found in "${targetName}" yet — drop or shortcut PDFs there in Google Drive.`);
+        return;
+      }
+
+      const freshItems = found.filter((entry) => !existingDriveSet.has(entry.file.id));
+      const skippedCount = found.length - freshItems.length;
+
+      if (freshItems.length === 0) {
+        onToast(`All caught up — all ${found.length} PDFs in "${targetName}" are already on your shelf.`);
+        return;
+      }
+
+      await importBatch(freshItems, targetName);
+      if (skippedCount > 0) {
+        onToast(`Synced ${freshItems.length} new PDFs (skipped ${skippedCount} already on shelf).`);
+      }
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : String(err);
+      if (msg.includes('401')) setConnected(false);
+      setErrorMsg(msg);
+    } finally {
+      setSyncingInbox(false);
     }
   };
 
@@ -259,7 +326,10 @@ export const DriveView: React.FC<DriveViewProps> = ({
         folder ? { parentFolderId: folder.id, folderName: folder.name } : undefined
       );
       if (picked.length === 0) return;
-      await importBatch(picked, folder?.name);
+      await importBatch(
+        picked.map((file) => ({ file, folderName: folder?.name })),
+        folder?.name
+      );
     } catch (err) {
       const msg =
         err instanceof Error ? err.message : 'Could not import PDFs from Google Picker.';
@@ -286,7 +356,14 @@ export const DriveView: React.FC<DriveViewProps> = ({
   };
 
   const handleImportChecked = async () => {
-    const chosen = files.filter((f) => selectedIds.has(f.id));
+    const chosen = files
+      .filter((f) => selectedIds.has(f.id))
+      .map((file) => ({
+        file,
+        folderName:
+          selectedFolder?.name ||
+          (file.parents && file.parents[0] ? folderNameById.get(file.parents[0]) : undefined),
+      }));
     await importBatch(chosen, selectedFolder?.name);
   };
 
@@ -305,7 +382,7 @@ export const DriveView: React.FC<DriveViewProps> = ({
               Google Drive
             </h1>
             <p className="mt-0.5 text-xs sm:text-sm" style={{ color: 'var(--text-secondary)' }}>
-              Pick multiple PDFs from your folders at once &amp; save annotated notebooks back to Drive
+              Send PDFs from Google Drive straight to your shelf &amp; save annotated notebooks back to Drive
             </p>
           </div>
 
@@ -335,8 +412,8 @@ export const DriveView: React.FC<DriveViewProps> = ({
                   <FolderSearch className="h-4 w-4" />
                   <span>
                     {selectedFolder
-                      ? `Pick Multiple PDFs in ${selectedFolder.name}`
-                      : 'Pick Multiple PDFs from Drive'}
+                      ? `Pick Multiple in ${selectedFolder.name}`
+                      : 'Pick Multiple PDFs'}
                   </span>
                 </button>
                 <button
@@ -370,7 +447,10 @@ export const DriveView: React.FC<DriveViewProps> = ({
             >
               <div className="flex items-center justify-between gap-3 text-sm font-medium">
                 <span className="flex items-center gap-2 truncate">
-                  <Loader2 className="h-4 w-4 shrink-0 animate-spin" style={{ color: 'var(--accent-warm)' }} />
+                  <Loader2
+                    className="h-4 w-4 shrink-0 animate-spin"
+                    style={{ color: 'var(--accent-warm)' }}
+                  />
                   <span className="truncate">
                     Importing {batchProgress.current} of {batchProgress.total}:{' '}
                     {batchProgress.currentName}
@@ -404,15 +484,13 @@ export const DriveView: React.FC<DriveViewProps> = ({
               <AlertCircle className="mt-0.5 h-5 w-5 shrink-0 text-red-600" />
               <div className="flex-1">
                 <p className="font-medium text-red-700 dark:text-red-300">{errorMsg}</p>
-                {errorMsg.includes('per-file permission') && connected && (
+                {errorMsg.includes('Re-authorize') && (
                   <button
                     type="button"
-                    onClick={() => void handleOpenPicker(selectedFolder)}
+                    onClick={() => void handleAuthorize(true)}
                     className="mt-2 rounded-lg bg-red-700 px-3 py-1.5 text-xs font-medium text-white hover:bg-red-800"
                   >
-                    {selectedFolder
-                      ? `Open Multi-Select Picker in "${selectedFolder.name}"`
-                      : 'Open Multi-Select Google Picker'}
+                    Re-authorize Drive Access
                   </button>
                 )}
               </div>
@@ -431,7 +509,10 @@ export const DriveView: React.FC<DriveViewProps> = ({
               <h2 className="font-serif-scribe text-lg font-medium">
                 Google Drive Connection Setup
               </h2>
-              <p className="mt-1 text-xs leading-relaxed sm:text-sm" style={{ color: 'var(--text-secondary)' }}>
+              <p
+                className="mt-1 text-xs leading-relaxed sm:text-sm"
+                style={{ color: 'var(--text-secondary)' }}
+              >
                 Duet Scribe connects directly from your browser using a public Google OAuth 2.0 Web
                 Client ID (no client secret needed). Add your origin (
                 <code>
@@ -468,6 +549,23 @@ export const DriveView: React.FC<DriveViewProps> = ({
             </div>
           )}
 
+          {/* ChromeOS Native "Open With -> Duet Scribe" Tip */}
+          <div
+            className="flex items-start gap-3 rounded-2xl border p-4"
+            style={{
+              backgroundColor: 'var(--bg-surface)',
+              borderColor: 'var(--border-hairline)',
+            }}
+          >
+            <Laptop className="mt-0.5 h-5 w-5 shrink-0" style={{ color: 'var(--accent-warm)' }} />
+            <div className="text-xs leading-relaxed" style={{ color: 'var(--text-secondary)' }}>
+              <span className="font-semibold" style={{ color: 'var(--text-primary)' }}>
+                Chromebook Duet 9 Fast Send:
+              </span>{' '}
+              Once installed as a ChromeOS app, open your Chromebook <strong>Files app → Google Drive</strong>, select any number of PDFs, and tap <strong>Open with → Duet Scribe</strong> to send all of them straight onto your bookshelf!
+            </div>
+          </div>
+
           {/* Unauthenticated Connect State */}
           {!connected ? (
             <div
@@ -485,13 +583,13 @@ export const DriveView: React.FC<DriveViewProps> = ({
                 className="mx-auto mt-2 max-w-md text-sm leading-relaxed"
                 style={{ color: 'var(--text-secondary)' }}
               >
-                Sign in with Google to browse your folders, multi-select PDF books to import onto
-                your bookshelf at once, and export your annotated notebooks back to Google Drive.
-                Access tokens stay strictly in memory for this session.
+                Sign in with Google to sync your <strong>Send to Duet Scribe</strong> Drive folder
+                with one tap, check multiple PDFs across your folders, and save annotated notebooks
+                back to Drive.
               </p>
               <div className="mt-6 flex flex-col items-center gap-3">
                 <GoogleAuthorizeButton
-                  onClick={() => void handleAuthorize()}
+                  onClick={() => void handleAuthorize(false)}
                   disabled={loading}
                   label={loading ? 'Authorizing...' : 'Connect Google Drive'}
                 />
@@ -505,7 +603,104 @@ export const DriveView: React.FC<DriveViewProps> = ({
             </div>
           ) : (
             <>
-              {/* Quick Multi-Select Tip + Drive Folders Browser */}
+              {/* "Send to Duet Scribe" Inbox Folder Card */}
+              <section
+                className="rounded-2xl border p-5"
+                style={{
+                  backgroundColor: 'var(--bg-surface)',
+                  borderColor: 'var(--accent-warm)',
+                }}
+              >
+                <div className="flex flex-wrap items-start justify-between gap-4">
+                  <div className="min-w-0 flex-1">
+                    <div className="flex items-center gap-2">
+                      <Inbox className="h-5 w-5" style={{ color: 'var(--accent-warm)' }} />
+                      <h2 className="font-serif-scribe text-xl font-medium">
+                        &ldquo;Send to Duet Scribe&rdquo; Inbox Folder
+                      </h2>
+                    </div>
+                    <p
+                      className="mt-1 text-xs leading-relaxed"
+                      style={{ color: 'var(--text-secondary)' }}
+                    >
+                      In Google Drive (on your phone, browser, or Chromebook), move PDFs—or use{' '}
+                      <strong>Organize → Add shortcut</strong>—into your inbox folder below. Tap{' '}
+                      <strong>Sync Inbox Now</strong> to pull all new PDFs (including shortcuts &amp;
+                      subfolders) straight onto your shelf.
+                    </p>
+                  </div>
+
+                  {sendToFolderId ? (
+                    <button
+                      type="button"
+                      disabled={syncingInbox || Boolean(batchProgress)}
+                      onClick={() => void handleSyncSendToInbox()}
+                      className="inline-flex shrink-0 items-center gap-2 rounded-xl px-4 py-2.5 text-sm font-medium text-white shadow-sm transition hover:opacity-90 disabled:opacity-60"
+                      style={{ backgroundColor: 'var(--accent-warm)' }}
+                    >
+                      {syncingInbox ? (
+                        <Loader2 className="h-4 w-4 animate-spin" />
+                      ) : (
+                        <RefreshCw className="h-4 w-4" />
+                      )}
+                      <span>
+                        {syncingInbox
+                          ? 'Syncing...'
+                          : `Sync "${sendToFolderName || 'Send to Duet Scribe'}"`}
+                      </span>
+                    </button>
+                  ) : (
+                    <button
+                      type="button"
+                      onClick={() =>
+                        onRequestCreateSendToFolder((created) => {
+                          setFolders((prev) =>
+                            [created, ...prev.filter((f) => f.id !== created.id)].sort((a, b) =>
+                              a.name.localeCompare(b.name)
+                            )
+                          );
+                          onSetSendToFolder({ id: created.id, name: created.name });
+                        })
+                      }
+                      className="inline-flex shrink-0 items-center gap-2 rounded-xl px-4 py-2.5 text-sm font-medium text-white shadow-sm transition hover:opacity-90"
+                      style={{ backgroundColor: 'var(--accent-warm)' }}
+                    >
+                      <FolderPlus className="h-4 w-4" />
+                      <span>Create &ldquo;Send to Duet Scribe&rdquo; Folder</span>
+                    </button>
+                  )}
+                </div>
+
+                {/* Choose any existing Drive folder as Send-to Inbox */}
+                {folders.length > 0 && (
+                  <div className="mt-3.5 flex flex-wrap items-center gap-2 border-t pt-3 text-xs" style={{ borderColor: 'var(--border-hairline)' }}>
+                    <span style={{ color: 'var(--text-muted)' }}>Active inbox folder:</span>
+                    <select
+                      value={sendToFolderId || ''}
+                      onChange={(e) => {
+                        const chosen = folders.find((f) => f.id === e.target.value);
+                        if (chosen) onSetSendToFolder({ id: chosen.id, name: chosen.name });
+                      }}
+                      aria-label="Choose Send to Duet Scribe folder"
+                      className="rounded-lg border px-2.5 py-1.5 text-xs font-medium outline-none"
+                      style={{
+                        borderColor: 'var(--border-hairline)',
+                        backgroundColor: 'var(--bg-elevated)',
+                        color: 'var(--text-primary)',
+                      }}
+                    >
+                      <option value="">Choose an existing Drive folder...</option>
+                      {folders.map((f) => (
+                        <option key={f.id} value={f.id}>
+                          {f.name}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+                )}
+              </section>
+
+              {/* Drive Folders Browser & Checkbox Batch Import */}
               <section
                 className="rounded-2xl border p-5"
                 style={{
@@ -513,15 +708,13 @@ export const DriveView: React.FC<DriveViewProps> = ({
                   borderColor: 'var(--border-hairline)',
                 }}
               >
-                <div className="flex flex-wrap items-center justify-between gap-2">
-                  <div>
-                    <h2 className="font-serif-scribe text-xl font-medium">
-                      Browse Folders &amp; Batch Import
-                    </h2>
-                    <p className="mt-0.5 text-xs" style={{ color: 'var(--text-muted)' }}>
-                      Pick a Drive folder below, then tap <strong>Pick Multiple PDFs</strong> (hold Shift/Ctrl or tap multiple PDFs in the Picker) to add a whole batch to your bookshelf at once.
-                    </p>
-                  </div>
+                <div>
+                  <h2 className="font-serif-scribe text-xl font-medium">
+                    Browse Folders &amp; Select Multiple PDFs
+                  </h2>
+                  <p className="mt-0.5 text-xs" style={{ color: 'var(--text-muted)' }}>
+                    Pick a Drive folder below, check as many PDFs as you want (or click Select All), and tap <strong>Import Selected</strong> to send them straight to your bookshelf.
+                  </p>
                 </div>
 
                 {/* Folder Pills */}
@@ -602,7 +795,7 @@ export const DriveView: React.FC<DriveViewProps> = ({
                         }}
                       >
                         <BookDown className="h-3.5 w-3.5" />
-                        <span>Import Selected ({selectedIds.size})</span>
+                        <span>Send Selected to Shelf ({selectedIds.size})</span>
                       </button>
                     )}
                   </div>
@@ -658,13 +851,7 @@ export const DriveView: React.FC<DriveViewProps> = ({
                     style={{ color: 'var(--text-secondary)' }}
                   >
                     No PDFs directly in{' '}
-                    <strong>{selectedFolder ? selectedFolder.name : 'this view'}</strong>. Tap{' '}
-                    <strong>
-                      {selectedFolder
-                        ? `Pick Multiple PDFs in ${selectedFolder.name}`
-                        : 'Pick Multiple PDFs from Drive'}
-                    </strong>{' '}
-                    to browse subfolders and select multiple PDFs at once.
+                    <strong>{selectedFolder ? selectedFolder.name : 'this view'}</strong>.
                   </div>
                 ) : (
                   <div
@@ -676,6 +863,7 @@ export const DriveView: React.FC<DriveViewProps> = ({
                   >
                     {files.map((file) => {
                       const checked = selectedIds.has(file.id);
+                      const alreadyOnShelf = existingDriveSet.has(file.id);
                       const parentFolderName =
                         selectedFolder?.name ||
                         (file.parents && file.parents[0]
@@ -704,7 +892,20 @@ export const DriveView: React.FC<DriveViewProps> = ({
                               )}
                             </button>
                             <div className="min-w-0">
-                              <div className="truncate text-sm font-medium">{file.name}</div>
+                              <div className="flex items-center gap-2">
+                                <span className="truncate text-sm font-medium">{file.name}</span>
+                                {alreadyOnShelf && (
+                                  <span
+                                    className="shrink-0 rounded-full px-2 py-0.5 text-[10px] font-medium"
+                                    style={{
+                                      backgroundColor: 'var(--bg-subtle)',
+                                      color: 'var(--text-secondary)',
+                                    }}
+                                  >
+                                    On Shelf
+                                  </span>
+                                )}
+                              </div>
                               <div
                                 className="mt-0.5 flex flex-wrap items-center gap-1.5 text-xs"
                                 style={{ color: 'var(--text-muted)' }}
@@ -733,7 +934,9 @@ export const DriveView: React.FC<DriveViewProps> = ({
                           <button
                             type="button"
                             disabled={busyFileId === file.id || Boolean(batchProgress)}
-                            onClick={() => void importBatch([file], parentFolderName)}
+                            onClick={() =>
+                              void importBatch([{ file, folderName: parentFolderName }], parentFolderName)
+                            }
                             className="inline-flex shrink-0 items-center gap-1.5 rounded-xl border px-3 py-1.5 text-xs font-medium transition hover:bg-black/5 disabled:opacity-50"
                             style={{ borderColor: 'var(--border-hairline)' }}
                           >
@@ -742,7 +945,7 @@ export const DriveView: React.FC<DriveViewProps> = ({
                             ) : (
                               <BookDown className="h-3.5 w-3.5" />
                             )}
-                            <span>Open as Book</span>
+                            <span>{alreadyOnShelf ? 'Refresh' : 'Open as Book'}</span>
                           </button>
                         </div>
                       );

@@ -5,6 +5,7 @@ import {
   ConfirmDialogState,
   DailyPapersFeed,
   DriveFileItem,
+  DriveFolderItem,
   Notebook,
   PdfBook,
   ThemeMode,
@@ -28,7 +29,7 @@ import {
   extractPdfMetadataAndCover,
   generateStarterPdfBooks,
 } from './services/pdfUtils';
-import { uploadPdfToDrive } from './services/googleDrive';
+import { createDriveFolder, uploadPdfToDrive } from './services/googleDrive';
 import { initGoogleAuth, setRuntimeClientId } from './services/googleAuth';
 import { LibraryView } from './components/LibraryView';
 import { PdfReaderView } from './components/PdfReaderView';
@@ -453,6 +454,53 @@ export function App() {
     requestSavePdfToDrive(`${nb.title}.pdf`, bytes, nb);
   };
 
+  const requestCreateSendToFolder = (onCreated: (folder: DriveFolderItem) => void) => {
+    setConfirmDialog({
+      title: 'Create "Send to Duet Scribe" Folder',
+      actionLabel: 'Create folder in Google Drive',
+      targetName: 'Send to Duet Scribe',
+      itemCount: 1,
+      description:
+        'Confirm to create a "Send to Duet Scribe" folder in your Google Drive. You can move PDFs or add shortcuts into it anytime and sync them into Duet Scribe with one tap.',
+      confirmText: 'Create Folder',
+      onConfirm: async () => {
+        try {
+          const created = await createDriveFolder('Send to Duet Scribe');
+          onCreated(created);
+          showToast('Created "Send to Duet Scribe" folder in your Google Drive.');
+        } catch (err) {
+          showToast(
+            err instanceof Error ? err.message : 'Could not create folder in Google Drive.'
+          );
+        }
+      },
+    });
+  };
+
+  // Native ChromeOS "Open with -> Duet Scribe" file handler (Files app & Google Drive mount)
+  useEffect(() => {
+    if (!window.launchQueue) return;
+    window.launchQueue.setConsumer(async (launchParams) => {
+      if (!launchParams.files || launchParams.files.length === 0) return;
+      const incomingFiles: File[] = [];
+      for (const handle of launchParams.files) {
+        if (handle.kind === 'file' && typeof handle.getFile === 'function') {
+          try {
+            const file = await handle.getFile();
+            incomingFiles.push(file);
+          } catch (err) {
+            console.error('Failed reading launched file:', err);
+          }
+        }
+      }
+      if (incomingFiles.length > 0) {
+        setActiveTab('library');
+        await handleImportLocalFiles(incomingFiles);
+      }
+    });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
   const activeBook = books.find((b) => b.id === activeBookId) || null;
   const isFullscreenWorkspace = Boolean(
     (activeBook && activeBookBytes) || (activeTab === 'notebooks' && activeNotebookId)
@@ -692,8 +740,17 @@ export function App() {
         ) : (
           <DriveView
             notebooks={notebooks}
+            existingDriveFileIds={books
+              .map((b) => b.driveFileId)
+              .filter((id): id is string => Boolean(id))}
             savedClientId={prefs.googleClientId}
+            sendToFolderId={prefs.sendToFolderId}
+            sendToFolderName={prefs.sendToFolderName}
             onSaveClientId={(clientId) => updatePrefs({ googleClientId: clientId })}
+            onSetSendToFolder={(folder) =>
+              updatePrefs({ sendToFolderId: folder.id, sendToFolderName: folder.name })
+            }
+            onRequestCreateSendToFolder={requestCreateSendToFolder}
             onImportDrivePdf={handleImportDrivePdf}
             onBatchImportComplete={handleBatchImportComplete}
             onExportNotebookToDrive={handleExportNotebookFromDriveTab}
