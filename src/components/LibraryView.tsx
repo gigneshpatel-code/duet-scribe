@@ -1,5 +1,5 @@
 import React, { useRef, useState } from 'react';
-import { PdfBook } from '../types';
+import { DailyPaperEdition, PdfBook } from '../types';
 import {
   BookOpen,
   Bookmark,
@@ -7,14 +7,19 @@ import {
   FileUp,
   Grid2X2,
   List,
+  Moon,
+  Newspaper,
   PenLine,
   Search,
+  Sun,
   Trash2,
 } from 'lucide-react';
 
 interface LibraryViewProps {
   books: PdfBook[];
   loading: boolean;
+  latestEdition: DailyPaperEdition | null;
+  onOpenDailyPaper: (editionId?: string) => void;
   onOpenBook: (book: PdfBook) => void;
   onImportLocalFiles: (files: FileList | File[]) => Promise<void>;
   onOpenDriveTab: () => void;
@@ -39,6 +44,8 @@ function countBookAnnotations(book: PdfBook): number {
 export const LibraryView: React.FC<LibraryViewProps> = ({
   books,
   loading,
+  latestEdition,
+  onOpenDailyPaper,
   onOpenBook,
   onImportLocalFiles,
   onOpenDriveTab,
@@ -297,6 +304,56 @@ export const LibraryView: React.FC<LibraryViewProps> = ({
 
       {/* Bookshelf Content */}
       <div className="flex-1 overflow-y-auto px-5 py-6 sm:px-8">
+        {/* Prime Minister's Daily Papers Red-Box Card pinned to the shelf */}
+        <div
+          role="button"
+          tabIndex={0}
+          onClick={() => onOpenDailyPaper(latestEdition?.id)}
+          onKeyDown={(e) => {
+            if (e.key === 'Enter' || e.key === ' ') {
+              e.preventDefault();
+              onOpenDailyPaper(latestEdition?.id);
+            }
+          }}
+          className="mb-7 flex cursor-pointer flex-col justify-between gap-4 rounded-2xl border p-5 text-[#FAF6EE] transition-transform duration-200 hover:-translate-y-0.5 sm:flex-row sm:items-center"
+          style={{
+            background: 'linear-gradient(135deg, #6E1E24 0%, #521419 100%)',
+            borderColor: 'rgba(222, 189, 133, 0.4)',
+            boxShadow: 'var(--shadow-book)',
+          }}
+        >
+          <div className="min-w-0 flex-1">
+            <div className="flex flex-wrap items-center gap-2 text-[10px] font-semibold tracking-[0.2em] uppercase text-[#E5C998]">
+              <span className="inline-flex items-center gap-1">
+                {latestEdition?.period === 'evening' ? (
+                  <Moon className="h-3 w-3" />
+                ) : (
+                  <Sun className="h-3 w-3" />
+                )}
+                <span>{latestEdition?.editionLabel || 'Morning & Evening Editions'}</span>
+              </span>
+              <span className="opacity-50">•</span>
+              <span>{latestEdition?.displayDate || 'Delivered 7:00 AM & 9:00 PM'}</span>
+            </div>
+
+            <h2 className="font-serif-scribe mt-1.5 text-2xl font-semibold tracking-tight sm:text-3xl">
+              THE DAILY PAPERS
+            </h2>
+            <p className="mt-1 line-clamp-2 text-xs leading-relaxed text-[#F2E9DB]/85 sm:text-sm">
+              {latestEdition?.leadHeadline
+                ? `Lead Dispatch: ${latestEdition.leadHeadline}`
+                : 'Your daily Red-Box briefing: Google Calendar diary, global headlines, financial markets, and stylus notes.'}
+            </p>
+          </div>
+
+          <div className="flex shrink-0 items-center gap-2">
+            <span className="inline-flex items-center gap-2 rounded-xl border border-[#E5C998]/45 bg-[#FAF6EE] px-4 py-2.5 text-xs font-semibold text-[#521419] shadow-sm">
+              <Newspaper className="h-4 w-4" />
+              <span>Open Today&rsquo;s Paper</span>
+            </span>
+          </div>
+        </div>
+
         {loading ? (
           <div className="grid grid-cols-2 gap-6 sm:grid-cols-3 lg:grid-cols-4 xl:grid-cols-5">
             {[1, 2, 3].map((i) => (

@@ -1,0 +1,177 @@
+{
+  "updatedAt": "2026-12-24T07:50:16.549Z",
+  "currentEditionId": "2026-12-24-morning",
+  "editions": [
+    {
+      "id": "2026-12-24-morning",
+      "dateKey": "2026-12-24",
+      "displayDate": "Thursday, 24 December 2026",
+      "period": "morning",
+      "editionLabel": "Morning Edition • 7:00 AM",
+      "editionNumber": 358,
+      "generatedAt": "2026-12-24T07:50:16.549Z",
+      "leadHeadline": "Two-day Christmas ceasefire between Ukraine and Russia in force after heavy bombardment",
+      "sections": [
+        {
+          "id": "headlines",
+          "roman": "II",
+          "title": "Global Headlines",
+          "subtitle": "Top international developments curated for rapid briefing",
+          "articles": [
+            {
+              "id": "art_QkJDIFdvcmxkOl",
+              "title": "Two-day Christmas ceasefire between Ukraine and Russia in force after heavy bombardment",
+              "source": "BBC World",
+              "publishedAt": "2026-12-24T07:48:00.000Z",
+              "summary": "Ukrainians are hoping the first nationwide truce since the spring will bring some relief at the end of another year of war.",
+              "expanded": "Ukrainians are hoping the first nationwide truce since the spring will bring some relief at the end of another year of war.",
+              "url": "https://www.bbc.co.uk/news/articles/c9m228j70d4go?at_medium=RSS&at_campaign=rss"
+            },
+            {
+              "id": "art_TlBSIFdvcmxkOl",
+              "title": "U.S. and China agree to extend their trade truce for 6 months until July",
+              "source": "NPR World",
+              "publishedAt": "2026-12-24T06:33:05.000Z",
+              "summary": "The world's two largest economies agreed to keep tariff rates low and ease export restrictions, such as on China's rare earth elements that are essential to the manufacturing of products ranging from electric vehicles to fighter jets and missiles. (Image credit: Julia Demaree Nikhinson)",
+              "expanded": "The world's two largest economies agreed to keep tariff rates low and ease export restrictions, such as on China's rare earth elements that are essential to the manufacturing of products ranging from electric vehicles to fighter jets and missiles. (Image credit: Julia Demaree Nikhinson)",
+              "url": "https://www.npr.org/2026/12/24/nx-s1-6091110/u-s-china-extend-trade-truce"
+            },
+            {
+              "id": "art_VGhlIEd1YXJkaW",
+              "title": "Singapore police fatally shoot bus driver after expressway rampage injures 21 people",
+              "source": "The Guardian",
+              "publishedAt": "2026-12-24T04:17:18.000Z",
+              "summary": "Police say driver exhibited signs of ‘altered state of mind’ in rare incident in city state known for its public safety Singapore police fatally shot a driver who ploughed his employer’s empty bus into multiple vehicles on expressways across the city-state, injuring 21 people and…",
+              "expanded": "Police say driver exhibited signs of ‘altered state of mind’ in rare incident in city state known for its public safety Singapore police fatally shot a driver who ploughed his employer’s empty bus into multiple vehicles on expressways across the city-state, injuring 21 people and damaging 45 vehicles, authorities say. The 40-year-old Indian national, who police said had a history of mental illness, died in hospital from gunshot wounds after the incident late on Wednesday. Continue reading...",
+              "url": "https://www.theguardian.com/world/2026/dec/24/singapore-police-fatally-shoot-bus-driver-after-expressway-rampage"
+            },
+            {
+              "id": "art_QkJDIFdvcmxkOl",
+              "title": "US and China agree to extend trade truce by six months",
+              "source": "BBC World",
+              "publishedAt": "2026-12-24T04:50:47.000Z",
+              "summary": "The move comes as Trump considers tighter US chip restrictions, a move criticised by Beijing.",
+              "expanded": "The move comes as Trump considers tighter US chip restrictions, a move criticised by Beijing.",
+              "url": "https://www.bbc.co.uk/news/articles/cwr55m6j35r9o?at_medium=RSS&at_campaign=rss"
+            },
+            {
+              "id": "art_TlBSIFdvcmxkOl",
+              "title": "Trump, Eisenkot signal new approach to war. And, what to expect from holiday travel",
+              "source": "NPR World",
+              "publishedAt": "2026-12-23T12:14:37.000Z",
+              "summary": "Trump and Eisenkot say they don't plan to strike Iran any time soon. And, a major winter storm will complicate what FAA says may be the busiest Christmas travel week in decades.",
+              "expanded": "Trump and Eisenkot say they don't plan to strike Iran any time soon. And, a major winter storm will complicate what FAA says may be the busiest Christmas travel week in decades. (Image credit: Joe Raedle)",
+              "url": "https://www.npr.org/2026/12/23/g-s1-160904/up-first-newsletter-trump-gadi-eisenkot-american-red-cross-holiday-travel"
+            }
+          ]
+        },
+        {
+          "id": "finance",
+          "roman": "III",
+          "title": "Financial & Markets Briefing",
+          "subtitle": "Global equities, central banks, trade & business intelligence",
+          "articles": [
+            {
+              "id": "art_R3VhcmRpYW4gQn",
+              "title": "US-China trade truce drives Santa stock market rally higher; Imperial Brands ‘minded to recommend’ £30bn takeover offer – business live",
+              "source": "Guardian Business",
+              "publishedAt": "2026-12-24T07:30:51.000Z",
+              "summary": "Rolling coverage of the latest economic and financial news US and China agree to extend trade truce for another six months Breaking news: Imperial Brands has told the City it would ⁠be “minded to ⁠recommend” ​a £30.06bn joint takeover offer from Altria and ⁠Japan Tobacco. Imperial ​…",
+              "expanded": "Rolling coverage of the latest economic and financial news US and China agree to extend trade truce for another six months Breaking news: Imperial Brands has told the City it would ⁠be “minded to ⁠recommend” ​a £30.06bn joint takeover offer from Altria and ⁠Japan Tobacco. Imperial ​ Brands , whose ‌brands include Davidoff cigarettes and Blu vapes, said it ​had considered the latest bid – worth £40 per share in cash ‌and £1.70 per share in potential dividends – with its advisers and engaged with shareholders. “The Board has engaged extensively with shareholders over recent weeks, and that engagement has informed our decision making. We have also engaged constructively with Altria and Japan Tobacco. Having rejected four earlier proposals, the Board has now received a Best and Final Proposal at a value that it would be minded to recommend to shareholders, should a firm offer be made. The Board will look closely at deliverability and other criteria, and will need to be satisfied on these, before making any recommendation.",
+              "url": "https://www.theguardian.com/business/live/2026/dec/24/santa-rally-stock-markets-us-china-trade-truce-imperial-brands-takeover-latest-news-updates"
+            },
+            {
+              "id": "art_Q05CQyBNYXJrZX",
+              "title": "From a KOSPI boom to K-pop AI: How the technology reshaped South Korea in 2026",
+              "source": "CNBC Markets",
+              "publishedAt": "2026-12-24T06:41:17.000Z",
+              "summary": "South Korea’s AI boom reshaped chip workers’ pay, drew students to semiconductor degrees and brought AI into public services and pop culture.",
+              "expanded": "South Korea’s AI boom reshaped chip workers’ pay, drew students to semiconductor degrees and brought AI into public services and pop culture.",
+              "url": "https://www.cnbc.com/2026/12/24/south-korea-ai-boom-2026.html"
+            },
+            {
+              "id": "art_QkJDIEJ1c2luZX",
+              "title": "South Korea's 'divorce of the century' closes as court confirms $700m settlement",
+              "source": "BBC Business",
+              "publishedAt": "2026-12-24T03:20:17.000Z",
+              "summary": "The ruling ends the SK Group chairman's nine-year legal battle with his ex-wife.",
+              "expanded": "The ruling ends the SK Group chairman's nine-year legal battle with his ex-wife.",
+              "url": "https://www.bbc.co.uk/news/articles/cmn44v8jndqvo?at_medium=RSS&at_campaign=rss"
+            },
+            {
+              "id": "art_Q05CQyBGaW5hbm",
+              "title": "Up-and-coming cybersecurity companies may get edge in battle against AI-driven cyberattacks. Here's why",
+              "source": "CNBC Finance",
+              "publishedAt": "2026-12-23T15:55:45.000Z",
+              "summary": "Smaller firms are developing solutions to prevent breaches that target business software instead of just infrastructure, says Threat Point's Zulfikar Ramzan.",
+              "expanded": "Smaller firms are developing solutions to prevent breaches that target business software instead of just infrastructure, says Threat Point's Zulfikar Ramzan.",
+              "url": "https://www.cnbc.com/2026/12/17/ai-cyberattacks-up-and-coming-cybersecurity-firms-may-help-win-fight.html"
+            },
+            {
+              "id": "art_R3VhcmRpYW4gQn",
+              "title": "Western oil firms’ profits likely to top $200bn this year amid Iran war",
+              "source": "Guardian Business",
+              "publishedAt": "2026-12-24T07:00:55.000Z",
+              "summary": "Eight big companies expected to make more than double last year’s total after huge rises in oil and gas prices Western oil companies are expected to amass profits of more than $200bn (£155bn) this year as a result of soaring prices triggered by Donald Trump’s war on Iran. Eight listed…",
+              "expanded": "Eight big companies expected to make more than double last year’s total after huge rises in oil and gas prices Western oil companies are expected to amass profits of more than $200bn (£155bn) this year as a result of soaring prices triggered by Donald Trump’s war on Iran. Eight listed oil companies – including Shell and the US giant ExxonMobil – are likely to report profits of $218bn for 2026, more than double the $104bn made in 2025 when oil markets recorded their steepest annual fall since the Covid pandemic. Continue reading...",
+              "url": "https://www.theguardian.com/business/2026/dec/24/western-oil-firms-profits-iran-war-oil-gas-prices"
+            }
+          ]
+        },
+        {
+          "id": "world",
+          "roman": "IV",
+          "title": "World Affairs & Dispatch",
+          "subtitle": "Diplomacy, geopolitics & wider international reporting",
+          "articles": [
+            {
+              "id": "art_QWwgSmF6ZWVyYT",
+              "title": "Malaysia king orders ministers who resigned to stay on amid political row",
+              "source": "Al Jazeera",
+              "publishedAt": "2026-12-24T07:13:41.000Z",
+              "summary": "The Barisian Nasional faction's exit is PM Anwar’s greatest test of power since he took office in 2022.",
+              "expanded": "The Barisian Nasional faction's exit is PM Anwar’s greatest test of power since he took office in 2022.",
+              "url": "https://www.aljazeera.com/news/2026/12/24/malaysia-king-orders-ministers-who-resigned-to-stay-on-amid-political-row?traffic_source=rss"
+            },
+            {
+              "id": "art_VGhlIEd1YXJkaW",
+              "title": "‘I’ve never simultaneously hated so many characters but enjoyed a movie so much’: your best films of 2026",
+              "source": "The Guardian International",
+              "publishedAt": "2026-12-24T07:00:55.000Z",
+              "summary": "From cult horror Obsession to You Can See Everything, NAZA to Once Upon a Time in Harlem, this year’s favourites spanned drama, documentaries and comedy • The 50 best films of 2026 in the UK • The 50 best films of 2026 in the US • Peter Bradshaw’s film picks of the year • The best…",
+              "expanded": "From cult horror Obsession to You Can See Everything, NAZA to Once Upon a Time in Harlem, this year’s favourites spanned drama, documentaries and comedy • The 50 best films of 2026 in the UK • The 50 best films of 2026 in the US • Peter Bradshaw’s film picks of the year • The best culture of 2026 I was a little nervous about this adaptation, as a huge fan of Andy Weir’s book. But from Ryan Gosling’s brilliant performance to Rocky’s beautifully odd design, this film is a delight from start to finish. Hilarious, touching and a nice lesson in finding common ground at a time in history where there’s so much focus on what makes us different. John Regan, 49, Dublin, Ireland Continue reading...",
+              "url": "https://www.theguardian.com/film/2026/dec/24/ive-never-simultaneously-hated-so-many-characters-but-enjoyed-a-movie-so-much-your-best-films-of-2026"
+            },
+            {
+              "id": "art_U2t5IE5ld3MgV2",
+              "title": "Two-day Ukraine-Russia ceasefire begins - as both sides warn they will 'respond' to violations",
+              "source": "Sky News World",
+              "publishedAt": "2026-12-23T22:56:00.000Z",
+              "summary": "A two-day ceasefire between Russia and Ukraine has begun, with both sides warning they would \"respond\" if the other side violated the terms.",
+              "expanded": "A two-day ceasefire between Russia and Ukraine has begun, with both sides warning they would \"respond\" if the other side violated the terms.",
+              "url": "https://news.sky.com/story/two-day-ukraine-russia-ceasefire-begins-as-both-sides-warn-they-will-respond-to-violations-13627170"
+            },
+            {
+              "id": "art_QWwgSmF6ZWVyYT",
+              "title": "Chilean police clash with protestors over copper mine spill",
+              "source": "Al Jazeera",
+              "publishedAt": "2026-12-24T06:55:16.000Z",
+              "summary": "Chilean police used water cannons against protesters demonstrating outside Anglo American’s offices in Santiago.",
+              "expanded": "Chilean police used water cannons against protesters demonstrating outside Anglo American’s offices in Santiago.",
+              "url": "https://www.aljazeera.com/video/newsfeed/2026/12/24/chilean-police-clash-with-protestors-over-copper-mine-spill?traffic_source=rss"
+            },
+            {
+              "id": "art_VGhlIEd1YXJkaW",
+              "title": "Harry Potter belongs to a world we no longer live in. Why is it back? | Jason Okundaye",
+              "source": "The Guardian International",
+              "publishedAt": "2026-12-24T06:00:55.000Z",
+              "summary": "JK Rowling’s creation is now a cultural empire – but as HBO unveils its reboot, the author’s politics and the story’s liberal idealism cast a long shadow One of the creative liberties HBO’s new Harry Potter series will take is in the reimagining of real-life global pop icons as…",
+              "expanded": "JK Rowling’s creation is now a cultural empire – but as HBO unveils its reboot, the author’s politics and the story’s liberal idealism cast a long shadow One of the creative liberties HBO’s new Harry Potter series will take is in the reimagining of real-life global pop icons as secretly being witches and wizards. Among them – with the permission of their estates – Dolly Parton, David Bowie and the staunch Jehovah’s Witness Prince. Producing director Mark Mylod and showrunner Francesca Gardiner see this as part of their “ shared vision ” of grounding Harry Potter 2.0 in the real world, pitching it as a period piece with VHS tapes, Nirvana tour posters and Uncle Vernon reading the Daily Mail. In a way, that was always the appeal of Harry Potter. JK Rowling’s books seemed to challenge what the sociologist Max Weber described as the disenchantment of the world: a decline in religion and belief in the supernatural sweeping away a sense of marvel, of mystery from our lives, in favour of grey, secularised rational thinking. Continue reading...",
+              "url": "https://www.theguardian.com/commentisfree/2026/dec/24/harry-potter-hbo-jk-rowling-world-gender-politics"
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}

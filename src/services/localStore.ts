@@ -1,12 +1,13 @@
-import { AppPreferences, Notebook, PdfBook } from '../types';
+import { AppPreferences, DailyPaperUserNotes, Notebook, PdfBook } from '../types';
 
 const DB_NAME = 'duet-scribe-local-db';
-const DB_VERSION = 1;
+const DB_VERSION = 2;
 
 const STORE_BOOKS = 'books';
 const STORE_PDF_BLOBS = 'pdfBlobs';
 const STORE_NOTEBOOKS = 'notebooks';
 const STORE_PREFS = 'prefs';
+const STORE_PAPER_NOTES = 'paperNotes';
 
 let dbPromise: Promise<IDBDatabase> | null = null;
 
@@ -27,6 +28,9 @@ function openDb(): Promise<IDBDatabase> {
       }
       if (!db.objectStoreNames.contains(STORE_PREFS)) {
         db.createObjectStore(STORE_PREFS, { keyPath: 'key' });
+      }
+      if (!db.objectStoreNames.contains(STORE_PAPER_NOTES)) {
+        db.createObjectStore(STORE_PAPER_NOTES, { keyPath: 'editionId' });
       }
     };
     req.onsuccess = () => resolve(req.result);
@@ -103,6 +107,27 @@ export async function saveNotebook(notebook: Notebook): Promise<void> {
 
 export async function deleteNotebook(id: string): Promise<void> {
   await runTx(STORE_NOTEBOOKS, 'readwrite', (s) => s.delete(id));
+}
+
+export async function loadPaperNotes(editionId: string): Promise<DailyPaperUserNotes> {
+  const rec = await runTx<DailyPaperUserNotes | undefined>(
+    STORE_PAPER_NOTES,
+    'readonly',
+    (s) => s.get(editionId)
+  );
+  return (
+    rec || {
+      editionId,
+      typedNotes: '',
+      strokes: [],
+      notes: [],
+      updatedAt: Date.now(),
+    }
+  );
+}
+
+export async function savePaperNotes(notes: DailyPaperUserNotes): Promise<void> {
+  await runTx(STORE_PAPER_NOTES, 'readwrite', (s) => s.put(notes));
 }
 
 export async function loadPreferences(): Promise<AppPreferences> {

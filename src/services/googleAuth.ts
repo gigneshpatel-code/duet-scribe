@@ -58,10 +58,11 @@ declare global {
   }
 }
 
-// Least-privilege scopes for Google Picker + Drive PDF reading & app-created file saving.
+// Least-privilege scopes for Google Picker, Drive PDFs, and read-only Google Calendar briefing.
 export const SCOPES: string[] = [
   'https://www.googleapis.com/auth/drive.file',
   'https://www.googleapis.com/auth/drive.metadata.readonly',
+  'https://www.googleapis.com/auth/calendar.events.readonly',
 ];
 
 const PLACEHOLDER_CLIENT_ID = 'YOUR_CLIENT_ID.apps.googleusercontent.com';

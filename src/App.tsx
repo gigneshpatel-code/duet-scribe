@@ -1,8 +1,9 @@
-import React, { useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useState } from 'react';
 import {
   ActiveTab,
   AppPreferences,
   ConfirmDialogState,
+  DailyPapersFeed,
   DriveFileItem,
   Notebook,
   PdfBook,
@@ -33,12 +34,14 @@ import { LibraryView } from './components/LibraryView';
 import { PdfReaderView } from './components/PdfReaderView';
 import { NotebooksView } from './components/NotebooksView';
 import { DriveView } from './components/DriveView';
+import { DailyPapersView } from './components/DailyPapersView';
 import { ConfirmModal } from './components/ConfirmModal';
 import {
   BookOpen,
   Cloud,
   Download,
   Moon,
+  Newspaper,
   NotebookPen,
   Sun,
   Sunset,
@@ -54,6 +57,10 @@ export function App() {
   const [books, setBooks] = useState<PdfBook[]>([]);
   const [notebooks, setNotebooks] = useState<Notebook[]>([]);
   const [loading, setLoading] = useState<boolean>(true);
+
+  const [dailyFeed, setDailyFeed] = useState<DailyPapersFeed | null>(null);
+  const [loadingFeed, setLoadingFeed] = useState<boolean>(true);
+  const [selectedEditionId, setSelectedEditionId] = useState<string | null>(null);
 
   const [activeBookId, setActiveBookId] = useState<string | null>(null);
   const [activeBookBytes, setActiveBookBytes] = useState<ArrayBuffer | null>(null);
@@ -72,6 +79,28 @@ export function App() {
   const showToast = (msg: string) => {
     setToast(msg);
   };
+
+  const loadDailyPapers = useCallback(async () => {
+    setLoadingFeed(true);
+    try {
+      const res = await fetch(`./daily-papers/latest.json?t=${Date.now()}`, {
+        cache: 'no-store',
+      });
+      if (res.ok) {
+        const data = (await res.json()) as DailyPapersFeed;
+        setDailyFeed(data);
+        setSelectedEditionId((prev) => prev || data.currentEditionId || data.editions?.[0]?.id || null);
+      }
+    } catch {
+      // Offline or first load fallback handled by service worker cache
+    } finally {
+      setLoadingFeed(false);
+    }
+  }, []);
+
+  useEffect(() => {
+    void loadDailyPapers();
+  }, [loadDailyPapers]);
 
   useEffect(() => {
     if (!toast) return;
@@ -472,6 +501,12 @@ export function App() {
               {(
                 [
                   { id: 'library', label: 'Library', icon: BookOpen, badge: books.length },
+                  {
+                    id: 'papers',
+                    label: 'Daily Papers',
+                    icon: Newspaper,
+                    badge: dailyFeed?.editions?.length || undefined,
+                  },
                   { id: 'notebooks', label: 'Notebooks', icon: NotebookPen, badge: notebooks.length },
                   { id: 'drive', label: 'Google Drive', icon: Cloud },
                 ] as Array<{
@@ -607,10 +642,32 @@ export function App() {
           <LibraryView
             books={books}
             loading={loading}
+            latestEdition={dailyFeed?.editions?.[0] || null}
+            onOpenDailyPaper={(editionId) => {
+              if (editionId) setSelectedEditionId(editionId);
+              setActiveTab('papers');
+            }}
             onOpenBook={(b) => void handleOpenBook(b)}
             onImportLocalFiles={handleImportLocalFiles}
             onOpenDriveTab={() => setActiveTab('drive')}
             onDeleteBook={requestDeleteBook}
+          />
+        ) : activeTab === 'papers' ? (
+          <DailyPapersView
+            feed={dailyFeed}
+            loadingFeed={loadingFeed}
+            selectedEditionId={selectedEditionId}
+            theme={prefs.theme}
+            stylusOnly={prefs.stylusOnly}
+            toolbarSide={prefs.toolbarSide}
+            onSelectEditionId={setSelectedEditionId}
+            onRefreshFeed={loadDailyPapers}
+            onToggleStylusOnly={() => updatePrefs({ stylusOnly: !prefs.stylusOnly })}
+            onToggleToolbarSide={() =>
+              updatePrefs({ toolbarSide: prefs.toolbarSide === 'right' ? 'left' : 'right' })
+            }
+            onSavePaperToDrive={(filename, bytes) => requestSavePdfToDrive(filename, bytes)}
+            onToast={showToast}
           />
         ) : activeTab === 'notebooks' ? (
           <NotebooksView
@@ -657,7 +714,8 @@ export function App() {
           {(
             [
               ['library', 'Library', BookOpen],
-              ['notebooks', 'Notebooks', NotebookPen],
+              ['papers', 'Papers', Newspaper],
+              ['notebooks', 'Notes', NotebookPen],
               ['drive', 'Drive', Cloud],
             ] as Array<[ActiveTab, string, React.FC<{ className?: string }>]>
           ).map(([id, label, Icon]) => {

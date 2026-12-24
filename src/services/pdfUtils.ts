@@ -646,3 +646,178 @@ export async function generateStarterPdfBooks(): Promise<
     { title: 'The Art of Slow Reading', author: 'Clara Whitfield', bytes: essayBytes },
   ];
 }
+
+export async function exportDailyPaperToPdf(
+  edition: import('../types').DailyPaperEdition,
+  calendarEvents: { today: import('../types').CalendarEventItem[]; tomorrow: import('../types').CalendarEventItem[] },
+  userNotes: import('../types').DailyPaperUserNotes
+): Promise<Uint8Array> {
+  const pdfDoc = await PDFDocument.create();
+  pdfDoc.setTitle(`The Daily Papers — ${edition.displayDate} (${edition.period})`);
+  pdfDoc.setCreator('Duet Scribe');
+
+  const serif = await pdfDoc.embedFont(StandardFonts.TimesRoman);
+  const serifBold = await pdfDoc.embedFont(StandardFonts.TimesRomanBold);
+  const serifItalic = await pdfDoc.embedFont(StandardFonts.TimesRomanItalic);
+  const sans = await pdfDoc.embedFont(StandardFonts.Helvetica);
+
+  const pageW = 612;
+  const pageH = 792;
+  const marginX = 50;
+
+  let page = pdfDoc.addPage([pageW, pageH]);
+  let cursorY = pageH - 48;
+
+  const paintPageBg = (p: ReturnType<PDFDocument['addPage']>) => {
+    p.drawRectangle({ x: 0, y: 0, width: pageW, height: pageH, color: rgb(0.985, 0.978, 0.962) });
+  };
+  paintPageBg(page);
+
+  const ensureSpace = (needed: number) => {
+    if (cursorY - needed < 54) {
+      page = pdfDoc.addPage([pageW, pageH]);
+      paintPageBg(page);
+      cursorY = pageH - 52;
+    }
+  };
+
+  // Masthead
+  page.drawRectangle({ x: marginX, y: cursorY - 12, width: pageW - marginX * 2, height: 22, color: rgb(0.42, 0.12, 0.14) });
+  page.drawText(`MINISTERIAL DAILY BRIEFING  •  ${edition.editionLabel.toUpperCase()}`, {
+    x: marginX + 12,
+    y: cursorY - 5,
+    size: 8.5,
+    font: sans,
+    color: rgb(0.97, 0.95, 0.9),
+  });
+  cursorY -= 44;
+
+  page.drawText('THE DAILY PAPERS', {
+    x: marginX,
+    y: cursorY,
+    size: 26,
+    font: serifBold,
+    color: rgb(0.11, 0.1, 0.09),
+  });
+  cursorY -= 18;
+  page.drawText(`No. ${edition.editionNumber}  •  ${edition.displayDate}`, {
+    x: marginX,
+    y: cursorY,
+    size: 10.5,
+    font: serifItalic,
+    color: rgb(0.38, 0.34, 0.29),
+  });
+  cursorY -= 10;
+  page.drawLine({ start: { x: marginX, y: cursorY }, end: { x: pageW - marginX, y: cursorY }, thickness: 1.5, color: rgb(0.18, 0.16, 0.14) });
+  cursorY -= 24;
+
+  // Section I: The Diary
+  const diaryList = edition.period === 'evening' ? calendarEvents.tomorrow : calendarEvents.today;
+  page.drawText(
+    edition.period === 'evening' ? 'I. TOMORROW’S DIARY' : 'I. TODAY’S DIARY',
+    { x: marginX, y: cursorY, size: 13, font: serifBold, color: rgb(0.42, 0.12, 0.14) }
+  );
+  cursorY -= 16;
+
+  if (diaryList.length === 0) {
+    page.drawText('No scheduled engagements recorded for this diary window.', {
+      x: marginX,
+      y: cursorY,
+      size: 10,
+      font: serifItalic,
+      color: rgb(0.4, 0.37, 0.33),
+    });
+    cursorY -= 20;
+  } else {
+    for (const ev of diaryList.slice(0, 10)) {
+      ensureSpace(26);
+      const timeLabel = ev.isAllDay
+        ? 'ALL DAY'
+        : new Date(ev.startIso).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+      page.drawText(`${timeLabel}  —  ${ev.summary.slice(0, 74)}`, {
+        x: marginX,
+        y: cursorY,
+        size: 10.5,
+        font: serifBold,
+        color: rgb(0.14, 0.13, 0.11),
+      });
+      cursorY -= 15;
+    }
+    cursorY -= 8;
+  }
+
+  // News sections
+  for (const sec of edition.sections) {
+    ensureSpace(46);
+    page.drawLine({ start: { x: marginX, y: cursorY + 6 }, end: { x: pageW - marginX, y: cursorY + 6 }, thickness: 0.6, color: rgb(0.75, 0.71, 0.65) });
+    cursorY -= 12;
+    page.drawText(`${sec.roman}. ${sec.title.toUpperCase()}`, {
+      x: marginX,
+      y: cursorY,
+      size: 13,
+      font: serifBold,
+      color: rgb(0.42, 0.12, 0.14),
+    });
+    cursorY -= 18;
+
+    for (const art of sec.articles) {
+      const titleLines = wrapText(art.title, 76);
+      const summaryLines = wrapText(art.summary, 90);
+      ensureSpace(16 + titleLines.length * 14 + summaryLines.length * 13);
+
+      for (const line of titleLines) {
+        page.drawText(line, { x: marginX, y: cursorY, size: 11.5, font: serifBold, color: rgb(0.11, 0.1, 0.09) });
+        cursorY -= 14;
+      }
+      page.drawText(art.source.toUpperCase(), { x: marginX, y: cursorY, size: 8, font: sans, color: rgb(0.48, 0.44, 0.39) });
+      cursorY -= 13;
+      for (const line of summaryLines) {
+        page.drawText(line, { x: marginX, y: cursorY, size: 10, font: serif, color: rgb(0.2, 0.19, 0.17) });
+        cursorY -= 13;
+      }
+      cursorY -= 9;
+    }
+  }
+
+  // Section V: Minister's Margin & Notes Page
+  const notesPage = pdfDoc.addPage([pageW, pageH]);
+  const canvas = document.createElement('canvas');
+  canvas.width = pageW * 2;
+  canvas.height = pageH * 2;
+  const ctx = canvas.getContext('2d');
+  if (ctx) {
+    drawPaperTemplate(ctx, canvas.width, canvas.height, 'lined', 'paper');
+    drawInkStrokes(ctx, userNotes.strokes, canvas.width, canvas.height);
+  }
+  const pngUrl = canvas.toDataURL('image/png');
+  const pngBytes = await fetch(pngUrl).then((r) => r.arrayBuffer());
+  const pngImg = await pdfDoc.embedPng(pngBytes);
+  notesPage.drawImage(pngImg, { x: 0, y: 0, width: pageW, height: pageH });
+
+  notesPage.drawText(`V. MINISTER'S NOTES — ${edition.displayDate.toUpperCase()}`, {
+    x: marginX,
+    y: pageH - 42,
+    size: 11,
+    font: serifBold,
+    color: rgb(0.42, 0.12, 0.14),
+  });
+
+  if (userNotes.typedNotes.trim()) {
+    const typedLines = wrapText(userNotes.typedNotes.trim(), 80).slice(0, 18);
+    typedLines.forEach((line, i) => {
+      notesPage.drawText(line, {
+        x: 78,
+        y: pageH - 96 - i * 18,
+        size: 10.5,
+        font: serif,
+        color: rgb(0.14, 0.13, 0.11),
+      });
+    });
+  }
+
+  for (const sticky of userNotes.notes) {
+    drawStickyNoteOnPdfPage(notesPage, sticky, pageW, pageH, sans);
+  }
+
+  return pdfDoc.save();
+}

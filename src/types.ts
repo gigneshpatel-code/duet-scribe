@@ -1,6 +1,6 @@
 export type ThemeMode = 'paper' | 'sepia' | 'dark';
 
-export type ActiveTab = 'library' | 'notebooks' | 'drive';
+export type ActiveTab = 'library' | 'papers' | 'notebooks' | 'drive';
 
 export type WritingTool =
   | 'pen'
@@ -128,4 +128,59 @@ export interface ConfirmDialogState {
   confirmText?: string;
   destructive?: boolean;
   onConfirm: () => Promise<void>;
+}
+
+export interface DailyPaperArticle {
+  id: string;
+  title: string;
+  source: string;
+  publishedAt: string;
+  summary: string;
+  expanded: string;
+  url: string;
+}
+
+export interface DailyPaperSection {
+  id: string;
+  roman: string;
+  title: string;
+  subtitle: string;
+  articles: DailyPaperArticle[];
+}
+
+export interface DailyPaperEdition {
+  id: string;
+  dateKey: string;
+  displayDate: string;
+  period: 'morning' | 'evening';
+  editionLabel: string;
+  editionNumber: number;
+  generatedAt: string;
+  leadHeadline: string;
+  sections: DailyPaperSection[];
+}
+
+export interface DailyPapersFeed {
+  updatedAt: string;
+  currentEditionId: string;
+  editions: DailyPaperEdition[];
+}
+
+export interface DailyPaperUserNotes {
+  editionId: string;
+  typedNotes: string;
+  strokes: InkStroke[];
+  notes: StickyNote[];
+  updatedAt: number;
+}
+
+export interface CalendarEventItem {
+  id: string;
+  summary: string;
+  startIso: string;
+  endIso?: string;
+  isAllDay: boolean;
+  location?: string;
+  description?: string;
+  htmlLink?: string;
 }

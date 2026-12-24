@@ -1,9 +1,19 @@
-name: Deploy Duet Scribe to GitHub Pages
+name: Deploy Duet Scribe & Daily Papers to GitHub Pages
 
 on:
   push:
     branches: [main]
+  schedule:
+    # 7:00 AM UAE (UTC+4) — Morning Edition
+    - cron: '0 3 * * *'
+    # 9:00 PM UAE (UTC+4) — Evening Edition
+    - cron: '0 17 * * *'
   workflow_dispatch:
+    inputs:
+      edition:
+        description: 'Edition period (auto, morning, or evening)'
+        required: false
+        default: 'auto'
 
 permissions:
   contents: read
@@ -28,6 +38,17 @@ jobs:
 
       - name: Install dependencies
         run: npm install
+
+      - name: Generate Morning/Evening Daily Papers Edition
+        env:
+          PREVIOUS_EDITION_URL: https://gigneshpatel-code.github.io/duet-scribe/daily-papers/latest.json
+        run: |
+          EDITION="${{ inputs.edition }}"
+          if [ "$EDITION" = "morning" ] || [ "$EDITION" = "evening" ]; then
+            node scripts/generate-daily-papers.mjs --edition="$EDITION"
+          else
+            node scripts/generate-daily-papers.mjs
+          fi
 
       - name: Build production bundle
         env:
