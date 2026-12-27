@@ -1,6 +1,15 @@
 export type ThemeMode = 'paper' | 'sepia' | 'dark' | 'eink';
 
-export type ActiveTab = 'desk' | 'library' | 'papers' | 'calendar' | 'mail' | 'notebooks' | 'drive';
+export type ActiveTab =
+  | 'desk'
+  | 'library'
+  | 'papers'
+  | 'calendar'
+  | 'mail'
+  | 'notebooks'
+  | 'gemini'
+  | 'browser'
+  | 'drive';
 
 export type WritingTool =
   | 'pen'
@@ -149,6 +158,28 @@ export interface WorkspaceFileItem {
   webViewLink?: string;
 }
 
+export interface PinnedSpotifyItem {
+  id: string;
+  title: string;
+  subtitle?: string;
+  /** Normalized Spotify embed URL e.g. https://open.spotify.com/embed/playlist/... */
+  embedUrl: string;
+  sourceUrl: string;
+}
+
+export interface BrowserBookmark {
+  id: string;
+  title: string;
+  url: string;
+}
+
+export interface GeminiChatMessage {
+  id: string;
+  role: 'user' | 'model';
+  text: string;
+  timestamp: number;
+}
+
 export interface AppPreferences {
   theme: ThemeMode;
   stylusOnly: boolean;
@@ -158,6 +189,11 @@ export interface AppPreferences {
   sendToFolderName?: string;
   workMode?: WorkMode;
   pinnedApps?: PinnedWebApp[];
+  geminiApiKey?: string;
+  geminiModel?: 'gemini-2.5-flash' | 'gemini-2.5-pro';
+  spotifyItems?: PinnedSpotifyItem[];
+  activeSpotifyEmbedUrl?: string;
+  browserBookmarks?: BrowserBookmark[];
 }
 
 export interface ConfirmDialogState {
@@ -284,6 +320,8 @@ export interface WorkspaceBackupPayload {
   notebooks: Notebook[];
   paperNotes: DailyPaperUserNotes[];
   pinnedApps?: PinnedWebApp[];
+  spotifyItems?: PinnedSpotifyItem[];
+  browserBookmarks?: BrowserBookmark[];
   bookMeta: Array<{
     title: string;
     driveFileId?: string;

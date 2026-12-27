@@ -31,13 +31,16 @@ import {
   ExternalLink,
   Feather,
   FileText,
+  Globe,
   LayoutGrid,
   Mail,
   Moon,
+  Music2,
   Newspaper,
   NotebookPen,
   PenLine,
   Search,
+  Sparkles,
   Sun,
 } from 'lucide-react';
 
@@ -55,6 +58,7 @@ interface DeskHomeViewProps {
   onOpenQuickNote: () => void;
   onOpenSearch: () => void;
   onOpenWorkspaceLauncher: () => void;
+  onToggleSpotify: () => void;
   onOpenSplitPreset: (primary: ActiveTab, companion: SplitCompanionTab) => void;
 }
 
@@ -94,6 +98,7 @@ export const DeskHomeView: React.FC<DeskHomeViewProps> = ({
   onOpenQuickNote,
   onOpenSearch,
   onOpenWorkspaceLauncher,
+  onToggleSpotify,
   onOpenSplitPreset,
 }) => {
   const [now, setNow] = useState<Date>(() => new Date());
@@ -186,6 +191,18 @@ export const DeskHomeView: React.FC<DeskHomeViewProps> = ({
       icon: <NotebookPen className="h-4 w-4" />,
       dotColor: isDark ? '#E39A88' : '#9E4B3B',
       readingVisible: true,
+    },
+    {
+      id: 'gemini',
+      label: 'Gemini',
+      icon: <Sparkles className="h-4 w-4" />,
+      dotColor: isDark ? '#93C5FD' : '#2563EB',
+    },
+    {
+      id: 'browser',
+      label: 'Web',
+      icon: <Globe className="h-4 w-4" />,
+      dotColor: isDark ? '#94A3B8' : '#475569',
     },
     {
       id: 'drive',
@@ -412,6 +429,21 @@ export const DeskHomeView: React.FC<DeskHomeViewProps> = ({
                 <span>Workspace Suite</span>
               </button>
             )}
+
+            <button
+              type="button"
+              onClick={onToggleSpotify}
+              className="inline-flex items-center gap-2 rounded-full border px-4 py-2 text-xs font-medium transition hover:-translate-y-0.5"
+              style={{
+                backgroundColor: cardBg,
+                borderColor: softBorder,
+                color: 'var(--text-primary)',
+                boxShadow: softShadow,
+              }}
+            >
+              <Music2 className="h-4 w-4" style={{ color: isEink ? '#000000' : '#1DB954' }} />
+              <span>Spotify</span>
+            </button>
           </div>
 
           {/* Subtle Split-Screen Quick Combos on desktop/landscape tablet */}
@@ -419,13 +451,13 @@ export const DeskHomeView: React.FC<DeskHomeViewProps> = ({
             <div className="hidden items-center gap-1.5 lg:flex">
               <button
                 type="button"
-                onClick={() => onOpenSplitPreset('mail', 'calendar')}
-                title="Open Mail + Calendar side-by-side"
+                onClick={() => onOpenSplitPreset('mail', 'gemini')}
+                title="Open Mail + Gemini side-by-side"
                 className="inline-flex items-center gap-1.5 rounded-full border px-3 py-1.5 text-[11px] font-medium transition hover:bg-black/5"
                 style={{ borderColor: softBorder, color: 'var(--text-muted)' }}
               >
                 <Columns2 className="h-3 w-3" />
-                <span>Mail + Cal</span>
+                <span>Mail + Gemini</span>
               </button>
               <button
                 type="button"

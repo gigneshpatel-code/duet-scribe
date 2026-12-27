@@ -1,6 +1,8 @@
 import React, { useState } from 'react';
 import {
+  BrowserBookmark,
   ConfirmDialogState,
+  DailyPaperEdition,
   Notebook,
   PinnedWebApp,
   ThemeMode,
@@ -10,17 +12,27 @@ import { CalendarView } from './CalendarView';
 import { MailView } from './MailView';
 import { SplitNotebookPane } from './SplitNotebookPane';
 import { WorkspaceHubContent } from './WorkspaceLauncherModal';
+import { GeminiChatView } from './GeminiChatView';
+import { MiniBrowserView } from './MiniBrowserView';
 import {
   Calendar,
   Eraser,
   Feather,
+  Globe,
   LayoutGrid,
   Mail,
   PenTool,
+  Sparkles,
   X,
 } from 'lucide-react';
 
-export type SplitCompanionTab = 'calendar' | 'mail' | 'journal' | 'workspace';
+export type SplitCompanionTab =
+  | 'calendar'
+  | 'mail'
+  | 'journal'
+  | 'gemini'
+  | 'browser'
+  | 'workspace';
 
 interface SplitCompanionPaneProps {
   companionTab: SplitCompanionTab;
@@ -28,11 +40,20 @@ interface SplitCompanionPaneProps {
   stylusOnly: boolean;
   journalNotebook: Notebook | null;
   pinnedApps: PinnedWebApp[];
+  latestEdition: DailyPaperEdition | null;
+  geminiApiKey: string;
+  geminiModel: 'gemini-2.5-flash' | 'gemini-2.5-pro';
+  browserBookmarks: BrowserBookmark[];
   onChangeCompanionTab: (tab: SplitCompanionTab) => void;
   onEnsureJournalNotebook: () => Notebook;
   onUpdateNotebook: (nb: Notebook) => void;
   onAddPinnedApp: (app: PinnedWebApp) => void;
   onRemovePinnedApp: (id: string) => void;
+  onSaveGeminiKey: (key: string) => void;
+  onSelectGeminiModel: (model: 'gemini-2.5-flash' | 'gemini-2.5-pro') => void;
+  onClipGeminiReply: (title: string, body: string) => void;
+  onAddBookmark: (bm: BrowserBookmark) => void;
+  onRemoveBookmark: (id: string) => void;
   onImportPdfAttachment: (filename: string, bytes: ArrayBuffer) => Promise<void>;
   onRequestConfirm: (dialog: ConfirmDialogState) => void;
   onToast: (msg: string) => void;
@@ -45,11 +66,20 @@ export const SplitCompanionPane: React.FC<SplitCompanionPaneProps> = ({
   stylusOnly,
   journalNotebook,
   pinnedApps,
+  latestEdition,
+  geminiApiKey,
+  geminiModel,
+  browserBookmarks,
   onChangeCompanionTab,
   onEnsureJournalNotebook,
   onUpdateNotebook,
   onAddPinnedApp,
   onRemovePinnedApp,
+  onSaveGeminiKey,
+  onSelectGeminiModel,
+  onClipGeminiReply,
+  onAddBookmark,
+  onRemoveBookmark,
   onImportPdfAttachment,
   onRequestConfirm,
   onToast,
@@ -59,10 +89,12 @@ export const SplitCompanionPane: React.FC<SplitCompanionPaneProps> = ({
   const inkColor = theme === 'dark' ? '#EAE6DD' : '#1A1917';
 
   const tabs: Array<{ id: SplitCompanionTab; label: string; icon: React.ReactNode }> = [
-    { id: 'calendar', label: 'Calendar', icon: <Calendar className="h-3.5 w-3.5" /> },
+    { id: 'gemini', label: 'Gemini', icon: <Sparkles className="h-3.5 w-3.5" /> },
+    { id: 'browser', label: 'Web', icon: <Globe className="h-3.5 w-3.5" /> },
+    { id: 'calendar', label: 'Cal', icon: <Calendar className="h-3.5 w-3.5" /> },
     { id: 'mail', label: 'Mail', icon: <Mail className="h-3.5 w-3.5" /> },
     { id: 'journal', label: 'Journal', icon: <Feather className="h-3.5 w-3.5" /> },
-    { id: 'workspace', label: 'Workspace', icon: <LayoutGrid className="h-3.5 w-3.5" /> },
+    { id: 'workspace', label: 'Suite', icon: <LayoutGrid className="h-3.5 w-3.5" /> },
   ];
 
   const activeNb = companionTab === 'journal' ? journalNotebook || onEnsureJournalNotebook() : null;
@@ -78,13 +110,13 @@ export const SplitCompanionPane: React.FC<SplitCompanionPaneProps> = ({
     >
       {/* Split Companion Header Bar */}
       <div
-        className="flex flex-wrap items-center justify-between gap-2 border-b px-3 py-2"
+        className="flex flex-wrap items-center justify-between gap-1.5 border-b px-2.5 py-2"
         style={{
           borderColor: 'var(--border-hairline)',
           backgroundColor: 'var(--bg-surface)',
         }}
       >
-        <div className="flex flex-wrap items-center gap-1">
+        <div className="flex flex-wrap items-center gap-0.5">
           {tabs.map((t) => {
             const active = companionTab === t.id;
             return (
@@ -92,7 +124,7 @@ export const SplitCompanionPane: React.FC<SplitCompanionPaneProps> = ({
                 key={t.id}
                 type="button"
                 onClick={() => onChangeCompanionTab(t.id)}
-                className="inline-flex items-center gap-1.5 rounded-lg px-2.5 py-1 text-[11px] font-medium transition"
+                className="inline-flex items-center gap-1 rounded-lg px-2 py-1 text-[11px] font-medium transition"
                 style={{
                   backgroundColor: active ? 'var(--accent)' : 'transparent',
                   color: active ? 'var(--accent-contrast)' : 'var(--text-secondary)',
@@ -148,7 +180,28 @@ export const SplitCompanionPane: React.FC<SplitCompanionPaneProps> = ({
 
       {/* Companion Body */}
       <div className="min-h-0 flex-1 overflow-hidden">
-        {companionTab === 'calendar' ? (
+        {companionTab === 'gemini' ? (
+          <GeminiChatView
+            apiKey={geminiApiKey}
+            model={geminiModel}
+            theme={theme}
+            latestEdition={latestEdition}
+            compact
+            onSaveApiKey={onSaveGeminiKey}
+            onSelectModel={onSelectGeminiModel}
+            onClipReplyToNotebook={onClipGeminiReply}
+            onToast={onToast}
+          />
+        ) : companionTab === 'browser' ? (
+          <MiniBrowserView
+            theme={theme}
+            bookmarks={browserBookmarks}
+            compact
+            onAddBookmark={onAddBookmark}
+            onRemoveBookmark={onRemoveBookmark}
+            onToast={onToast}
+          />
+        ) : companionTab === 'calendar' ? (
           <CalendarView onRequestConfirm={onRequestConfirm} onToast={onToast} />
         ) : companionTab === 'mail' ? (
           <MailView

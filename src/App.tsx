@@ -3,6 +3,7 @@ import {
   ActiveTab,
   AmbientSoundMode,
   AppPreferences,
+  BrowserBookmark,
   ConfirmDialogState,
   DailyPaperArticle,
   DailyPaperEdition,
@@ -12,6 +13,7 @@ import {
   InkStroke,
   Notebook,
   PdfBook,
+  PinnedSpotifyItem,
   PinnedWebApp,
   StickyNote,
   ThemeMode,
@@ -56,6 +58,9 @@ import { DriveView } from './components/DriveView';
 import { DailyPapersView } from './components/DailyPapersView';
 import { CalendarView } from './components/CalendarView';
 import { MailView } from './components/MailView';
+import { GeminiChatView } from './components/GeminiChatView';
+import { MiniBrowserView } from './components/MiniBrowserView';
+import { DEFAULT_SPOTIFY_PRESETS, SpotifyDock } from './components/SpotifyDock';
 import { QuickNoteModal } from './components/QuickNoteModal';
 import { CommandSearchModal } from './components/CommandSearchModal';
 import { ConfirmModal } from './components/ConfirmModal';
@@ -71,17 +76,20 @@ import {
   Columns2,
   Contrast,
   Download,
+  Globe,
   Home,
   LayoutGrid,
   Mail,
   Maximize2,
   Minimize2,
   Moon,
+  Music2,
   Newspaper,
   NotebookPen,
   PenLine,
   Search,
   SlidersHorizontal,
+  Sparkles,
   Sun,
   Sunset,
   Timer,
@@ -106,6 +114,8 @@ const TAB_LABELS: Record<ActiveTab, string> = {
   calendar: 'Calendar',
   mail: 'Mail',
   notebooks: 'Notebooks',
+  gemini: 'Gemini',
+  browser: 'Web',
   drive: 'Drive',
 };
 
@@ -128,10 +138,12 @@ export function App() {
   const [showCommandSearch, setShowCommandSearch] = useState<boolean>(false);
   const [showWorkspaceLauncher, setShowWorkspaceLauncher] = useState<boolean>(false);
   const [showControlCenter, setShowControlCenter] = useState<boolean>(false);
+  const [spotifyMounted, setSpotifyMounted] = useState<boolean>(false);
+  const [spotifyExpanded, setSpotifyExpanded] = useState<boolean>(false);
 
   // App-wide Split-Screen Multitasking
   const [splitScreen, setSplitScreen] = useState<boolean>(false);
-  const [splitCompanionTab, setSplitCompanionTab] = useState<SplitCompanionTab>('calendar');
+  const [splitCompanionTab, setSplitCompanionTab] = useState<SplitCompanionTab>('gemini');
   const [splitRatio, setSplitRatio] = useState<number>(56);
   const splitContainerRef = useRef<HTMLDivElement | null>(null);
 
@@ -658,6 +670,8 @@ export function App() {
             notebooks,
             paperNotes: allPaperNotes,
             pinnedApps: prefs.pinnedApps || [],
+            spotifyItems: prefs.spotifyItems || [],
+            browserBookmarks: prefs.browserBookmarks || [],
             bookMeta: books.map((b) => ({
               title: b.title,
               driveFileId: b.driveFileId,
@@ -684,14 +698,33 @@ export function App() {
         return;
       }
 
-      // Merge pinned work apps if present
+      // Merge pinned work apps, Spotify items, and browser bookmarks if present
+      const prefPatch: Partial<AppPreferences> = {};
       if (backup.pinnedApps && backup.pinnedApps.length > 0) {
         const existingUrls = new Set((prefs.pinnedApps || []).map((p) => p.url.toLowerCase()));
-        const mergedPins = [
+        prefPatch.pinnedApps = [
           ...(prefs.pinnedApps || []),
           ...backup.pinnedApps.filter((p) => !existingUrls.has(p.url.toLowerCase())),
         ];
-        updatePrefs({ pinnedApps: mergedPins });
+      }
+      if (backup.spotifyItems && backup.spotifyItems.length > 0) {
+        const existingUrls = new Set((prefs.spotifyItems || []).map((s) => s.embedUrl));
+        prefPatch.spotifyItems = [
+          ...(prefs.spotifyItems || []),
+          ...backup.spotifyItems.filter((s) => !existingUrls.has(s.embedUrl)),
+        ];
+      }
+      if (backup.browserBookmarks && backup.browserBookmarks.length > 0) {
+        const existingUrls = new Set(
+          (prefs.browserBookmarks || []).map((b) => b.url.toLowerCase())
+        );
+        prefPatch.browserBookmarks = [
+          ...(prefs.browserBookmarks || []),
+          ...backup.browserBookmarks.filter((b) => !existingUrls.has(b.url.toLowerCase())),
+        ];
+      }
+      if (Object.keys(prefPatch).length > 0) {
+        updatePrefs(prefPatch);
       }
 
       // Merge notebooks keeping newer updatedAt
@@ -1140,6 +1173,87 @@ export function App() {
     updatePrefs({ pinnedApps: pinnedApps.filter((a) => a.id !== id) });
   };
 
+  const spotifyItems: PinnedSpotifyItem[] = prefs.spotifyItems || [];
+  const browserBookmarks: BrowserBookmark[] = prefs.browserBookmarks || [];
+  const geminiApiKey = prefs.geminiApiKey || '';
+  const geminiModel: 'gemini-2.5-flash' | 'gemini-2.5-pro' =
+    prefs.geminiModel || 'gemini-2.5-flash';
+  const activeSpotifyEmbedUrl =
+    prefs.activeSpotifyEmbedUrl || DEFAULT_SPOTIFY_PRESETS[0].embedUrl;
+
+  const handleToggleSpotify = () => {
+    if (!spotifyMounted) {
+      setSpotifyMounted(true);
+      setSpotifyExpanded(true);
+    } else {
+      setSpotifyExpanded((v) => !v);
+    }
+  };
+
+  const handleAddSpotifyItem = (item: PinnedSpotifyItem) => {
+    updatePrefs({ spotifyItems: [item, ...spotifyItems] });
+  };
+
+  const handleRemoveSpotifyItem = (id: string) => {
+    updatePrefs({ spotifyItems: spotifyItems.filter((s) => s.id !== id) });
+  };
+
+  const handleAddBrowserBookmark = (bm: BrowserBookmark) => {
+    updatePrefs({ browserBookmarks: [bm, ...browserBookmarks] });
+  };
+
+  const handleRemoveBrowserBookmark = (id: string) => {
+    updatePrefs({ browserBookmarks: browserBookmarks.filter((b) => b.id !== id) });
+  };
+
+  const handleClipGeminiReplyToNotebook = (title: string, body: string) => {
+    const now = Date.now();
+    const existing = notebooks.find(
+      (n) => n.id === 'nb_gemini_notes' || n.title.toLowerCase() === 'gemini notes'
+    );
+    const newPage = {
+      id: `pg_gem_${now}`,
+      template: 'lined' as const,
+      heading: title,
+      clipping: {
+        title,
+        source: 'GEMINI ASSISTANT',
+        subtitle: new Date().toLocaleDateString([], {
+          day: 'numeric',
+          month: 'short',
+          year: 'numeric',
+        }),
+        body,
+        accent: 'sage' as const,
+      },
+      strokes: [],
+      notes: [],
+    };
+    if (existing) {
+      const updated: Notebook = {
+        ...existing,
+        pages: [...existing.pages, newPage],
+        currentPageIndex: existing.pages.length,
+        updatedAt: now,
+      };
+      handleUpdateNotebook(updated);
+      showToast(`Saved Gemini reply to "${existing.title}" (Page ${updated.pages.length}).`);
+    } else {
+      const created: Notebook = {
+        id: 'nb_gemini_notes',
+        title: 'Gemini Notes',
+        folder: 'Quick Notes',
+        coverTone: 'slate',
+        pages: [newPage],
+        currentPageIndex: 0,
+        createdAt: now,
+        updatedAt: now,
+      };
+      handleCreateNotebook(created);
+      showToast('Saved Gemini reply into a new "Gemini Notes" notebook.');
+    }
+  };
+
   const handleOpenSplitPreset = (primary: ActiveTab, companion: SplitCompanionTab) => {
     navigateTab(primary);
     setSplitCompanionTab(companion);
@@ -1274,6 +1388,8 @@ export function App() {
       badge: notebooks.length,
       readingVisible: true,
     },
+    { id: 'gemini', label: 'Gemini', shortLabel: 'AI', icon: Sparkles },
+    { id: 'browser', label: 'Web Browser', shortLabel: 'Web', icon: Globe },
     { id: 'drive', label: 'Google Drive', shortLabel: 'Drive', icon: Cloud },
   ];
 
@@ -1522,6 +1638,35 @@ export function App() {
 
               <button
                 type="button"
+                onClick={handleToggleSpotify}
+                title={spotifyExpanded ? 'Minimize Spotify (keeps playing)' : 'Open Spotify Player'}
+                aria-label="Toggle Spotify Player"
+                className="relative inline-flex items-center gap-1 rounded-lg border px-2 py-1 text-[11px] font-medium hover:bg-black/5"
+                style={{
+                  borderColor: spotifyExpanded
+                    ? prefs.theme === 'eink'
+                      ? '#000000'
+                      : '#1DB954'
+                    : 'var(--border-hairline)',
+                  backgroundColor: spotifyExpanded ? 'var(--bg-subtle)' : 'transparent',
+                  color: 'var(--text-primary)',
+                }}
+              >
+                <Music2
+                  className="h-3.5 w-3.5"
+                  style={{ color: prefs.theme === 'eink' ? '#000000' : '#1DB954' }}
+                />
+                <span className="hidden md:inline">Spotify</span>
+                {spotifyMounted && !spotifyExpanded && (
+                  <span
+                    className="h-1.5 w-1.5 rounded-full"
+                    style={{ backgroundColor: prefs.theme === 'eink' ? '#000000' : '#1DB954' }}
+                  />
+                )}
+              </button>
+
+              <button
+                type="button"
                 onClick={() => setSplitScreen((v) => !v)}
                 title={splitScreen ? 'Close Split-Screen' : 'Split-Screen Multitasking'}
                 aria-label="Toggle Split Screen"
@@ -1666,6 +1811,7 @@ export function App() {
                 onOpenQuickNote={() => setShowQuickNote(true)}
                 onOpenSearch={() => setShowCommandSearch(true)}
                 onOpenWorkspaceLauncher={() => setShowWorkspaceLauncher(true)}
+                onToggleSpotify={handleToggleSpotify}
                 onOpenSplitPreset={handleOpenSplitPreset}
               />
             ) : activeTab === 'library' ? (
@@ -1731,6 +1877,25 @@ export function App() {
                 }
                 onToast={showToast}
               />
+            ) : activeTab === 'gemini' ? (
+              <GeminiChatView
+                apiKey={geminiApiKey}
+                model={geminiModel}
+                theme={prefs.theme}
+                latestEdition={dailyFeed?.editions?.[0] || null}
+                onSaveApiKey={(k) => updatePrefs({ geminiApiKey: k })}
+                onSelectModel={(m) => updatePrefs({ geminiModel: m })}
+                onClipReplyToNotebook={handleClipGeminiReplyToNotebook}
+                onToast={showToast}
+              />
+            ) : activeTab === 'browser' ? (
+              <MiniBrowserView
+                theme={prefs.theme}
+                bookmarks={browserBookmarks}
+                onAddBookmark={handleAddBrowserBookmark}
+                onRemoveBookmark={handleRemoveBrowserBookmark}
+                onToast={showToast}
+              />
             ) : (
               <DriveView
                 notebooks={notebooks}
@@ -1773,11 +1938,20 @@ export function App() {
                   stylusOnly={prefs.stylusOnly}
                   journalNotebook={dailyJournalNotebook}
                   pinnedApps={pinnedApps}
+                  latestEdition={dailyFeed?.editions?.[0] || null}
+                  geminiApiKey={geminiApiKey}
+                  geminiModel={geminiModel}
+                  browserBookmarks={browserBookmarks}
                   onChangeCompanionTab={setSplitCompanionTab}
                   onEnsureJournalNotebook={ensureDailyJournalNotebook}
                   onUpdateNotebook={handleUpdateNotebook}
                   onAddPinnedApp={handleAddPinnedApp}
                   onRemovePinnedApp={handleRemovePinnedApp}
+                  onSaveGeminiKey={(k) => updatePrefs({ geminiApiKey: k })}
+                  onSelectGeminiModel={(m) => updatePrefs({ geminiModel: m })}
+                  onClipGeminiReply={handleClipGeminiReplyToNotebook}
+                  onAddBookmark={handleAddBrowserBookmark}
+                  onRemoveBookmark={handleRemoveBrowserBookmark}
                   onImportPdfAttachment={handleImportEmailPdfAttachment}
                   onRequestConfirm={setConfirmDialog}
                   onToast={showToast}
@@ -1792,7 +1966,7 @@ export function App() {
       {/* Mobile / Portrait Bottom Navigation Bar */}
       {!isFullscreenWorkspace && (
         <nav
-          className="flex items-center justify-around border-t px-1 py-2 sm:hidden"
+          className="flex items-center justify-around overflow-x-auto border-t px-1 py-2 sm:hidden"
           style={{
             backgroundColor: 'var(--bg-surface)',
             borderColor: 'var(--border-hairline)',
@@ -1806,7 +1980,7 @@ export function App() {
                 key={item.id}
                 type="button"
                 onClick={() => navigateTab(item.id)}
-                className="flex flex-col items-center gap-0.5 rounded-xl px-1.5 py-1 text-[9px] font-medium"
+                className="flex shrink-0 flex-col items-center gap-0.5 rounded-xl px-1.5 py-1 text-[9px] font-medium"
                 style={{
                   color: active ? 'var(--text-primary)' : 'var(--text-muted)',
                 }}
@@ -1818,6 +1992,45 @@ export function App() {
           })}
         </nav>
       )}
+
+      {/* Fullscreen Reader/Notebook Floating Spotify Pill (when Spotify is playing in background) */}
+      {isFullscreenWorkspace && spotifyMounted && !spotifyExpanded && (
+        <button
+          type="button"
+          onClick={() => setSpotifyExpanded(true)}
+          title="Open Spotify Player"
+          className="fixed bottom-16 left-4 z-40 inline-flex items-center gap-1.5 rounded-full border px-3 py-1.5 text-xs font-medium shadow-lg"
+          style={{
+            backgroundColor: 'var(--bg-elevated)',
+            borderColor: prefs.theme === 'eink' ? '#000000' : '#1DB954',
+            color: 'var(--text-primary)',
+          }}
+        >
+          <Music2
+            className="h-3.5 w-3.5"
+            style={{ color: prefs.theme === 'eink' ? '#000000' : '#1DB954' }}
+          />
+          <span>Spotify</span>
+        </button>
+      )}
+
+      {/* Persistent Spotify Music Player Dock (stays mounted when minimized so audio never stops) */}
+      <SpotifyDock
+        mounted={spotifyMounted}
+        expanded={spotifyExpanded}
+        theme={prefs.theme}
+        activeEmbedUrl={activeSpotifyEmbedUrl}
+        userItems={spotifyItems}
+        onCollapse={() => setSpotifyExpanded(false)}
+        onCloseCompletely={() => {
+          setSpotifyExpanded(false);
+          setSpotifyMounted(false);
+        }}
+        onSelectEmbedUrl={(url) => updatePrefs({ activeSpotifyEmbedUrl: url })}
+        onAddSpotifyItem={handleAddSpotifyItem}
+        onRemoveSpotifyItem={handleRemoveSpotifyItem}
+        onToast={showToast}
+      />
 
       {/* Global Minimizable Floating Scratchpad */}
       <QuickNoteModal
@@ -1888,6 +2101,7 @@ export function App() {
           navigateTab('papers');
         }}
         onOpenWorkspaceLauncher={() => setShowWorkspaceLauncher(true)}
+        onToggleSpotify={handleToggleSpotify}
         onSelectWorkMode={handleSelectWorkMode}
         onToggleSplitScreen={() => setSplitScreen((v) => !v)}
         onNavigate={navigateTab}

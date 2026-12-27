@@ -22,10 +22,12 @@ import {
   LayoutGrid,
   Mail,
   Maximize2,
+  Music2,
   Newspaper,
   NotebookPen,
   Scissors,
   Search,
+  Sparkles,
   StickyNote,
   X,
 } from 'lucide-react';
@@ -42,6 +44,7 @@ interface CommandSearchModalProps {
   onOpenTodaysPage: () => void;
   onOpenDailyPaper: (editionId?: string) => void;
   onOpenWorkspaceLauncher: () => void;
+  onToggleSpotify: () => void;
   onSelectWorkMode: (mode: WorkMode) => void;
   onToggleSplitScreen: () => void;
   onNavigate: (tab: ActiveTab) => void;
@@ -70,6 +73,7 @@ export const CommandSearchModal: React.FC<CommandSearchModalProps> = ({
   onOpenTodaysPage,
   onOpenDailyPaper,
   onOpenWorkspaceLauncher,
+  onToggleSpotify,
   onSelectWorkMode,
   onToggleSplitScreen,
   onNavigate,
@@ -251,6 +255,30 @@ export const CommandSearchModal: React.FC<CommandSearchModalProps> = ({
         run: onOpenTodaysPage,
       },
       {
+        id: 'act_gemini',
+        category: 'AI Assistant',
+        title: 'Open Direct Gemini Chat',
+        subtitle: 'Ask Gemini, draft emails, summarize briefings & save replies to Notebooks',
+        icon: <Sparkles className="h-4 w-4" />,
+        run: () => onNavigate('gemini'),
+      },
+      {
+        id: 'act_browser',
+        category: 'Browser',
+        title: 'Open Minimalist Web Browser',
+        subtitle: 'Calm multi-tab browser, bookmarks & ChromeOS pop-out windows',
+        icon: <Globe className="h-4 w-4" />,
+        run: () => onNavigate('browser'),
+      },
+      {
+        id: 'act_spotify',
+        category: 'Music',
+        title: 'Open Spotify Player',
+        subtitle: 'Focus playlists & pinned Spotify albums/podcasts (plays in background)',
+        icon: <Music2 className="h-4 w-4" />,
+        run: onToggleSpotify,
+      },
+      {
         id: 'act_workspace',
         category: 'Workspace',
         title: 'Open Google Workspace Suite & Recent Docs',
@@ -262,7 +290,7 @@ export const CommandSearchModal: React.FC<CommandSearchModalProps> = ({
         id: 'act_split',
         category: 'OS Layout',
         title: 'Toggle Split-Screen Multitasking',
-        subtitle: 'Run Calendar, Mail, Journal, or Workspace side-by-side',
+        subtitle: 'Run Gemini, Web, Calendar, Mail, Journal, or Workspace side-by-side',
         icon: <Columns2 className="h-4 w-4" />,
         run: onToggleSplitScreen,
       },
@@ -353,6 +381,7 @@ export const CommandSearchModal: React.FC<CommandSearchModalProps> = ({
     onSelectWorkMode,
     onToggleFullscreen,
     onToggleSplitScreen,
+    onToggleSpotify,
     pinnedApps,
     query,
   ]);
