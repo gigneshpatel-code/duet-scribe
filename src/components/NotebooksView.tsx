@@ -70,6 +70,7 @@ interface NotebooksViewProps {
   onToggleStylusOnly: () => void;
   onToggleToolbarSide: () => void;
   onSaveNotebookToDrive: (nb: Notebook, bytes: Uint8Array) => void;
+  onOpenUrlInApp: (url: string, title?: string) => void;
   onToast: (msg: string) => void;
 }
 
@@ -87,6 +88,7 @@ export const NotebooksView: React.FC<NotebooksViewProps> = ({
   onToggleStylusOnly,
   onToggleToolbarSide,
   onSaveNotebookToDrive,
+  onOpenUrlInApp,
   onToast,
 }) => {
   const [selectedFolder, setSelectedFolder] = useState<string>('All Notebooks');
@@ -137,6 +139,7 @@ export const NotebooksView: React.FC<NotebooksViewProps> = ({
         onUpdateNotebook={onUpdateNotebook}
         onBack={() => onSelectNotebook(null)}
         onSaveToDrive={onSaveNotebookToDrive}
+        onOpenUrlInApp={onOpenUrlInApp}
         onToast={onToast}
       />
     );
@@ -483,6 +486,7 @@ interface NotebookEditorProps {
   onUpdateNotebook: (nb: Notebook) => void;
   onBack: () => void;
   onSaveToDrive: (nb: Notebook, bytes: Uint8Array) => void;
+  onOpenUrlInApp: (url: string, title?: string) => void;
   onToast: (msg: string) => void;
 }
 
@@ -496,6 +500,7 @@ const NotebookEditor: React.FC<NotebookEditorProps> = ({
   onUpdateNotebook,
   onBack,
   onSaveToDrive,
+  onOpenUrlInApp,
   onToast,
 }) => {
   const bgCanvasRef = useRef<HTMLCanvasElement | null>(null);
@@ -913,16 +918,15 @@ const NotebookEditor: React.FC<NotebookEditorProps> = ({
             <span className="hidden opacity-75 sm:inline">• {currentPage.heading}</span>
           )}
           {currentPage.clipping?.url && (
-            <a
-              href={currentPage.clipping.url}
-              target="_blank"
-              rel="noopener noreferrer"
+            <button
+              type="button"
+              onClick={() => onOpenUrlInApp(currentPage.clipping!.url!, currentPage.clipping!.title)}
               className="inline-flex items-center gap-1 rounded-full border px-2 py-0.5 text-[10px] hover:underline"
               style={{ borderColor: 'var(--border-hairline)', color: 'var(--accent-warm)' }}
             >
               <span>Original Story</span>
               <ExternalLink className="h-2.5 w-2.5" />
-            </a>
+            </button>
           )}
           {stylusOnly && (
             <span

@@ -29,6 +29,8 @@ interface WorkspaceHubContentProps {
   pinnedApps: PinnedWebApp[];
   onAddPinnedApp: (app: PinnedWebApp) => void;
   onRemovePinnedApp: (id: string) => void;
+  onOpenUrlInApp: (url: string, title?: string) => void;
+  onAfterOpen?: () => void;
   compact?: boolean;
 }
 
@@ -37,6 +39,8 @@ export const WorkspaceHubContent: React.FC<WorkspaceHubContentProps> = ({
   pinnedApps,
   onAddPinnedApp,
   onRemovePinnedApp,
+  onOpenUrlInApp,
+  onAfterOpen,
   compact = false,
 }) => {
   const [recentFiles, setRecentFiles] = useState<WorkspaceFileItem[]>([]);
@@ -51,6 +55,11 @@ export const WorkspaceHubContent: React.FC<WorkspaceHubContentProps> = ({
 
   const isEink = theme === 'eink';
   const isDark = theme === 'dark';
+
+  const openLink = (url: string, title?: string) => {
+    onOpenUrlInApp(url, title);
+    onAfterOpen?.();
+  };
 
   const loadRecent = useCallback(async (interactive = false) => {
     setLoadingFiles(true);
@@ -108,11 +117,10 @@ export const WorkspaceHubContent: React.FC<WorkspaceHubContentProps> = ({
         </div>
         <div className="flex flex-wrap gap-2">
           {WORKSPACE_QUICK_CREATE.map((item) => (
-            <a
+            <button
               key={item.id}
-              href={item.url}
-              target="_blank"
-              rel="noopener noreferrer"
+              type="button"
+              onClick={() => openLink(item.url, item.label)}
               className="inline-flex items-center gap-1.5 rounded-full border px-3.5 py-1.5 text-xs font-medium transition hover:-translate-y-0.5"
               style={{
                 borderColor: isEink ? '#000000' : 'var(--border-hairline)',
@@ -122,7 +130,7 @@ export const WorkspaceHubContent: React.FC<WorkspaceHubContentProps> = ({
             >
               <span>{item.label}</span>
               <ExternalLink className="h-3 w-3 opacity-60" />
-            </a>
+            </button>
           ))}
         </div>
       </section>
@@ -141,12 +149,11 @@ export const WorkspaceHubContent: React.FC<WorkspaceHubContentProps> = ({
           }`}
         >
           {GOOGLE_WORKSPACE_APPS.map((app) => (
-            <a
+            <button
               key={app.id}
-              href={app.url}
-              target="_blank"
-              rel="noopener noreferrer"
-              className="group flex items-center gap-2.5 rounded-2xl border p-2.5 transition hover:-translate-y-0.5"
+              type="button"
+              onClick={() => openLink(app.url, app.name)}
+              className="group flex items-center gap-2.5 rounded-2xl border p-2.5 text-left transition hover:-translate-y-0.5"
               style={{
                 borderColor: isEink ? '#000000' : 'var(--border-hairline)',
                 backgroundColor: 'var(--bg-surface)',
@@ -168,13 +175,13 @@ export const WorkspaceHubContent: React.FC<WorkspaceHubContentProps> = ({
               <div className="min-w-0 flex-1">
                 <div className="flex items-center justify-between gap-1">
                   <span className="truncate text-xs font-semibold">{app.name}</span>
-                  <ExternalLink className="h-3 w-3 shrink-0 opacity-0 transition group-hover:opacity-60" />
+                  <Globe className="h-3 w-3 shrink-0 opacity-0 transition group-hover:opacity-60" />
                 </div>
                 <div className="truncate text-[10px]" style={{ color: 'var(--text-muted)' }}>
                   {app.shortDesc}
                 </div>
               </div>
-            </a>
+            </button>
           ))}
         </div>
       </section>
@@ -238,13 +245,13 @@ export const WorkspaceHubContent: React.FC<WorkspaceHubContentProps> = ({
           <div className="grid gap-2 sm:grid-cols-2">
             {recentFiles.map((file) => {
               const info = describeWorkspaceMime(file.mimeType);
+              const fileUrl = file.webViewLink || `https://drive.google.com/file/d/${file.id}/view`;
               return (
-                <a
+                <button
                   key={file.id}
-                  href={file.webViewLink || `https://drive.google.com/file/d/${file.id}/view`}
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  className="group flex items-center gap-2.5 rounded-xl border px-3 py-2.5 transition hover:bg-black/5"
+                  type="button"
+                  onClick={() => openLink(fileUrl, file.name)}
+                  className="group flex items-center gap-2.5 rounded-xl border px-3 py-2.5 text-left transition hover:bg-black/5"
                   style={{
                     borderColor: 'var(--border-hairline)',
                     backgroundColor: 'var(--bg-surface)',
@@ -273,8 +280,8 @@ export const WorkspaceHubContent: React.FC<WorkspaceHubContentProps> = ({
                         : ''}
                     </div>
                   </div>
-                  <ExternalLink className="h-3.5 w-3.5 shrink-0 opacity-45 group-hover:opacity-90" />
-                </a>
+                  <Globe className="h-3.5 w-3.5 shrink-0 opacity-45 group-hover:opacity-90" />
+                </button>
               );
             })}
           </div>
@@ -437,10 +444,10 @@ export const WorkspaceHubContent: React.FC<WorkspaceHubContentProps> = ({
                   backgroundColor: 'var(--bg-surface)',
                 }}
               >
-                <a
-                  href={app.url}
-                  target="_blank"
-                  rel="noopener noreferrer"
+                <button
+                  key={app.id}
+                  type="button"
+                  onClick={() => openLink(app.url, app.name)}
                   className="inline-flex items-center gap-1.5 hover:underline"
                 >
                   <span
@@ -450,8 +457,8 @@ export const WorkspaceHubContent: React.FC<WorkspaceHubContentProps> = ({
                     {app.name.slice(0, 1).toUpperCase() || <Globe className="h-3 w-3" />}
                   </span>
                   <span>{app.name}</span>
-                  <ExternalLink className="h-3 w-3 opacity-50" />
-                </a>
+                  <Globe className="h-3 w-3 opacity-50" />
+                </button>
                 <button
                   type="button"
                   onClick={() => onRemovePinnedApp(app.id)}
@@ -476,6 +483,7 @@ interface WorkspaceLauncherModalProps {
   onClose: () => void;
   onAddPinnedApp: (app: PinnedWebApp) => void;
   onRemovePinnedApp: (id: string) => void;
+  onOpenUrlInApp: (url: string, title?: string) => void;
 }
 
 export const WorkspaceLauncherModal: React.FC<WorkspaceLauncherModalProps> = ({
@@ -485,6 +493,7 @@ export const WorkspaceLauncherModal: React.FC<WorkspaceLauncherModalProps> = ({
   onClose,
   onAddPinnedApp,
   onRemovePinnedApp,
+  onOpenUrlInApp,
 }) => {
   if (!open) return null;
 
@@ -544,6 +553,8 @@ export const WorkspaceLauncherModal: React.FC<WorkspaceLauncherModalProps> = ({
             pinnedApps={pinnedApps}
             onAddPinnedApp={onAddPinnedApp}
             onRemovePinnedApp={onRemovePinnedApp}
+            onOpenUrlInApp={onOpenUrlInApp}
+            onAfterOpen={onClose}
           />
         </div>
       </div>

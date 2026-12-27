@@ -67,7 +67,13 @@ import { DailyPapersView } from './components/DailyPapersView';
 import { CalendarView } from './components/CalendarView';
 import { MailView } from './components/MailView';
 import { GeminiChatView } from './components/GeminiChatView';
-import { MiniBrowserView } from './components/MiniBrowserView';
+import {
+  BrowserTabState,
+  friendlyTitleFromUrl,
+  isUrlLike,
+  MiniBrowserView,
+} from './components/MiniBrowserView';
+import { normalizeExternalUrl } from './services/workspaceCatalog';
 import { DEFAULT_SPOTIFY_PRESETS, SpotifyDock } from './components/SpotifyDock';
 import { QuickNoteModal } from './components/QuickNoteModal';
 import { CommandSearchModal } from './components/CommandSearchModal';
@@ -156,6 +162,12 @@ export function App() {
   const [splitCompanionTab, setSplitCompanionTab] = useState<SplitCompanionTab>('gemini');
   const [splitRatio, setSplitRatio] = useState<number>(56);
   const splitContainerRef = useRef<HTMLDivElement | null>(null);
+
+  // Persistent Built-In Browser Tabs (stays alive when switching between Desk, Mail, Notes, etc.)
+  const [browserTabs, setBrowserTabs] = useState<BrowserTabState[]>([
+    { id: 'tab_home', title: 'New Tab', url: '', history: [''], historyIndex: 0 },
+  ]);
+  const [activeBrowserTabId, setActiveBrowserTabId] = useState<string>('tab_home');
 
   // Live hardware / OS status
   const [isOnline, setIsOnline] = useState<boolean>(
@@ -1508,6 +1520,78 @@ export function App() {
     showToast('Saved your Win of the Day to Today’s Journal.');
   };
 
+  const handleOpenUrlInApp = (urlOrQuery: string, customTitle?: string) => {
+    const trimmed = urlOrQuery.trim();
+    if (!trimmed) {
+      navigateTab('browser');
+      return;
+    }
+
+    // Smart native routing for Google apps that already have built-in native views in Duet Scribe
+    if (/^https?:\/\/mail\.google\.com/i.test(trimmed)) {
+      navigateTab('mail');
+      return;
+    }
+    if (/^https?:\/\/calendar\.google\.com/i.test(trimmed)) {
+      navigateTab('calendar');
+      return;
+    }
+    if (/^https?:\/\/gemini\.google\.com/i.test(trimmed)) {
+      navigateTab('gemini');
+      return;
+    }
+    if (/^https?:\/\/drive\.google\.com\/(drive|$|\?)/i.test(trimmed)) {
+      navigateTab('drive');
+      return;
+    }
+
+    const finalUrl = isUrlLike(trimmed)
+      ? normalizeExternalUrl(trimmed)
+      : `search:${trimmed}`;
+    const resolvedTitle = customTitle?.trim() || friendlyTitleFromUrl(finalUrl);
+
+    setBrowserTabs((prev) => {
+      const existing = prev.find((t) => t.url === finalUrl);
+      if (existing) {
+        setActiveBrowserTabId(existing.id);
+        return prev;
+      }
+      const blank = prev.find((t) => !t.url);
+      if (blank) {
+        setActiveBrowserTabId(blank.id);
+        return prev.map((t) =>
+          t.id === blank.id
+            ? {
+                ...t,
+                title: resolvedTitle,
+                url: finalUrl,
+                forceEmbed: false,
+                history: [...t.history.slice(0, t.historyIndex + 1), finalUrl],
+                historyIndex: t.historyIndex + 1,
+              }
+            : t
+        );
+      }
+      const newId = `tab_${Date.now()}_${Math.random().toString(36).slice(2, 5)}`;
+      setActiveBrowserTabId(newId);
+      return [
+        ...prev,
+        {
+          id: newId,
+          title: resolvedTitle,
+          url: finalUrl,
+          history: [finalUrl],
+          historyIndex: 0,
+        },
+      ];
+    });
+
+    if (splitScreen && splitCompanionTab === 'browser' && !isFullscreenWorkspace) {
+      return;
+    }
+    navigateTab('browser');
+  };
+
   const startSplitResize = (e: React.PointerEvent<HTMLDivElement>) => {
     e.preventDefault();
     const container = splitContainerRef.current;
@@ -1552,6 +1636,8 @@ export function App() {
           ? Contrast
           : Sun;
 
+  const openWebPagesCount = browserTabs.filter((t) => Boolean(t.url)).length;
+
   const allNavItems: Array<{
     id: ActiveTab;
     label: string;
@@ -1588,7 +1674,13 @@ export function App() {
       readingVisible: true,
     },
     { id: 'gemini', label: 'Gemini', shortLabel: 'AI', icon: Sparkles },
-    { id: 'browser', label: 'Web Browser', shortLabel: 'Web', icon: Globe },
+    {
+      id: 'browser',
+      label: 'Web Browser',
+      shortLabel: 'Web',
+      icon: Globe,
+      badge: openWebPagesCount || undefined,
+    },
     { id: 'drive', label: 'Google Drive', shortLabel: 'Drive', icon: Cloud },
   ];
 
@@ -2113,6 +2205,7 @@ export function App() {
                 onOpenQuickNote={() => setShowQuickNote(true)}
                 onOpenSearch={() => setShowCommandSearch(true)}
                 onOpenWorkspaceLauncher={() => setShowWorkspaceLauncher(true)}
+                onOpenUrlInApp={handleOpenUrlInApp}
                 onToggleSpotify={handleToggleSpotify}
                 onOpenSplitPreset={handleOpenSplitPreset}
                 onUpdateRhythm={updateRhythm}
@@ -2151,6 +2244,7 @@ export function App() {
                 onSavePaperToDrive={(filename, bytes) => requestSavePdfToDrive(filename, bytes)}
                 onClipArticle={handleClipDailyPaperArticle}
                 onOpenNotebook={(id) => handleOpenNotebookAtPage(id)}
+                onOpenUrlInApp={handleOpenUrlInApp}
                 onRequestConfirm={setConfirmDialog}
                 onToast={showToast}
               />
@@ -2197,6 +2291,7 @@ export function App() {
                 onSaveNotebookToDrive={(nb, bytes) =>
                   requestSavePdfToDrive(`${nb.title}.pdf`, bytes, nb)
                 }
+                onOpenUrlInApp={handleOpenUrlInApp}
                 onToast={showToast}
               />
             ) : activeTab === 'gemini' ? (
@@ -2214,8 +2309,14 @@ export function App() {
               <MiniBrowserView
                 theme={prefs.theme}
                 bookmarks={browserBookmarks}
+                tabs={browserTabs}
+                activeTabId={activeBrowserTabId}
+                onChangeTabs={setBrowserTabs}
+                onChangeActiveTabId={setActiveBrowserTabId}
                 onAddBookmark={handleAddBrowserBookmark}
                 onRemoveBookmark={handleRemoveBrowserBookmark}
+                onNavigateNativeTab={navigateTab}
+                onOpenSplitJournal={() => handleOpenSplitPreset('browser', 'journal')}
                 onToast={showToast}
               />
             ) : (
@@ -2264,6 +2365,12 @@ export function App() {
                   geminiApiKey={geminiApiKey}
                   geminiModel={geminiModel}
                   browserBookmarks={browserBookmarks}
+                  browserTabs={browserTabs}
+                  activeBrowserTabId={activeBrowserTabId}
+                  onChangeBrowserTabs={setBrowserTabs}
+                  onChangeActiveBrowserTabId={setActiveBrowserTabId}
+                  onNavigateNativeTab={navigateTab}
+                  onOpenUrlInApp={handleOpenUrlInApp}
                   onChangeCompanionTab={setSplitCompanionTab}
                   onEnsureJournalNotebook={ensureDailyJournalNotebook}
                   onUpdateNotebook={handleUpdateNotebook}
@@ -2371,6 +2478,7 @@ export function App() {
         onClose={() => setShowWorkspaceLauncher(false)}
         onAddPinnedApp={handleAddPinnedApp}
         onRemovePinnedApp={handleRemovePinnedApp}
+        onOpenUrlInApp={handleOpenUrlInApp}
       />
 
       {/* Tablet OS Control Center */}
@@ -2423,6 +2531,7 @@ export function App() {
           navigateTab('papers');
         }}
         onOpenWorkspaceLauncher={() => setShowWorkspaceLauncher(true)}
+        onOpenUrlInApp={handleOpenUrlInApp}
         onToggleSpotify={handleToggleSpotify}
         onSelectWorkMode={handleSelectWorkMode}
         onToggleSplitScreen={() => setSplitScreen((v) => !v)}

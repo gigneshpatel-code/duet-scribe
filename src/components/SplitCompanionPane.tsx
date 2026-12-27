@@ -1,5 +1,6 @@
 import React, { useState } from 'react';
 import {
+  ActiveTab,
   BrowserBookmark,
   ConfirmDialogState,
   DailyPaperEdition,
@@ -13,7 +14,7 @@ import { MailView } from './MailView';
 import { SplitNotebookPane } from './SplitNotebookPane';
 import { WorkspaceHubContent } from './WorkspaceLauncherModal';
 import { GeminiChatView } from './GeminiChatView';
-import { MiniBrowserView } from './MiniBrowserView';
+import { BrowserTabState, MiniBrowserView } from './MiniBrowserView';
 import {
   Calendar,
   Eraser,
@@ -44,6 +45,12 @@ interface SplitCompanionPaneProps {
   geminiApiKey: string;
   geminiModel: 'gemini-2.5-flash' | 'gemini-2.5-pro';
   browserBookmarks: BrowserBookmark[];
+  browserTabs: BrowserTabState[];
+  activeBrowserTabId: string;
+  onChangeBrowserTabs: React.Dispatch<React.SetStateAction<BrowserTabState[]>>;
+  onChangeActiveBrowserTabId: (id: string) => void;
+  onNavigateNativeTab: (tab: ActiveTab) => void;
+  onOpenUrlInApp: (urlOrQuery: string, title?: string) => void;
   onChangeCompanionTab: (tab: SplitCompanionTab) => void;
   onEnsureJournalNotebook: () => Notebook;
   onUpdateNotebook: (nb: Notebook) => void;
@@ -70,6 +77,12 @@ export const SplitCompanionPane: React.FC<SplitCompanionPaneProps> = ({
   geminiApiKey,
   geminiModel,
   browserBookmarks,
+  browserTabs,
+  activeBrowserTabId,
+  onChangeBrowserTabs,
+  onChangeActiveBrowserTabId,
+  onNavigateNativeTab,
+  onOpenUrlInApp,
   onChangeCompanionTab,
   onEnsureJournalNotebook,
   onUpdateNotebook,
@@ -196,9 +209,14 @@ export const SplitCompanionPane: React.FC<SplitCompanionPaneProps> = ({
           <MiniBrowserView
             theme={theme}
             bookmarks={browserBookmarks}
+            tabs={browserTabs}
+            activeTabId={activeBrowserTabId}
             compact
+            onChangeTabs={onChangeBrowserTabs}
+            onChangeActiveTabId={onChangeActiveBrowserTabId}
             onAddBookmark={onAddBookmark}
             onRemoveBookmark={onRemoveBookmark}
+            onNavigateNativeTab={onNavigateNativeTab}
             onToast={onToast}
           />
         ) : companionTab === 'calendar' ? (
@@ -216,6 +234,7 @@ export const SplitCompanionPane: React.FC<SplitCompanionPaneProps> = ({
               pinnedApps={pinnedApps}
               onAddPinnedApp={onAddPinnedApp}
               onRemovePinnedApp={onRemovePinnedApp}
+              onOpenUrlInApp={onOpenUrlInApp}
               compact
             />
           </div>

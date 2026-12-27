@@ -64,6 +64,7 @@ interface DailyPapersViewProps {
   onSavePaperToDrive: (filename: string, bytes: Uint8Array) => void;
   onClipArticle: (article: DailyPaperArticle, edition: DailyPaperEdition) => string;
   onOpenNotebook: (notebookId: string) => void;
+  onOpenUrlInApp: (url: string, title?: string) => void;
   onRequestConfirm: (dialog: ConfirmDialogState) => void;
   onToast: (msg: string) => void;
 }
@@ -102,6 +103,7 @@ export const DailyPapersView: React.FC<DailyPapersViewProps> = ({
   onSavePaperToDrive,
   onClipArticle,
   onOpenNotebook,
+  onOpenUrlInApp,
   onRequestConfirm,
   onToast,
 }) => {
@@ -831,16 +833,15 @@ export const DailyPapersView: React.FC<DailyPapersViewProps> = ({
                             </div>
 
                             {art.url && (
-                              <a
-                                href={art.url}
-                                target="_blank"
-                                rel="noopener noreferrer"
+                              <button
+                                type="button"
+                                onClick={() => onOpenUrlInApp(art.url!, art.title)}
                                 className="inline-flex items-center gap-1 text-xs font-medium transition hover:underline"
                                 style={{ color: 'var(--text-muted)' }}
                               >
-                                <span>Full Story</span>
+                                <span>Read Full Story</span>
                                 <ExternalLink className="h-3 w-3" />
-                              </a>
+                              </button>
                             )}
                           </div>
                         </div>

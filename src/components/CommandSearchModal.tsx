@@ -44,6 +44,7 @@ interface CommandSearchModalProps {
   onOpenTodaysPage: () => void;
   onOpenDailyPaper: (editionId?: string) => void;
   onOpenWorkspaceLauncher: () => void;
+  onOpenUrlInApp: (urlOrQuery: string, title?: string) => void;
   onToggleSpotify: () => void;
   onSelectWorkMode: (mode: WorkMode) => void;
   onToggleSplitScreen: () => void;
@@ -73,6 +74,7 @@ export const CommandSearchModal: React.FC<CommandSearchModalProps> = ({
   onOpenTodaysPage,
   onOpenDailyPaper,
   onOpenWorkspaceLauncher,
+  onOpenUrlInApp,
   onToggleSpotify,
   onSelectWorkMode,
   onToggleSplitScreen,
@@ -189,9 +191,9 @@ export const CommandSearchModal: React.FC<CommandSearchModalProps> = ({
             id: `ws_new_${item.id}`,
             category: 'Workspace',
             title: item.label,
-            subtitle: `Create instantly at ${item.url.replace('https://', '')}`,
+            subtitle: `Open inside Duet Scribe (${item.url.replace('https://', '')})`,
             icon: <ExternalLink className="h-4 w-4" />,
-            run: () => window.open(item.url, '_blank', 'noopener,noreferrer'),
+            run: () => onOpenUrlInApp(item.url, item.label),
           });
         }
       }
@@ -203,7 +205,7 @@ export const CommandSearchModal: React.FC<CommandSearchModalProps> = ({
             title: app.name,
             subtitle: app.shortDesc,
             icon: <LayoutGrid className="h-4 w-4" />,
-            run: () => window.open(app.url, '_blank', 'noopener,noreferrer'),
+            run: () => onOpenUrlInApp(app.url, app.name),
           });
         }
       }
@@ -215,7 +217,7 @@ export const CommandSearchModal: React.FC<CommandSearchModalProps> = ({
             title: pin.name,
             subtitle: pin.url.replace(/^https?:\/\//, ''),
             icon: <Globe className="h-4 w-4" />,
-            run: () => window.open(pin.url, '_blank', 'noopener,noreferrer'),
+            run: () => onOpenUrlInApp(pin.url, pin.name),
           });
         }
       }

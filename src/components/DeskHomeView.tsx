@@ -74,6 +74,7 @@ interface DeskHomeViewProps {
   onOpenQuickNote: () => void;
   onOpenSearch: () => void;
   onOpenWorkspaceLauncher: () => void;
+  onOpenUrlInApp: (urlOrQuery: string, title?: string) => void;
   onToggleSpotify: () => void;
   onOpenSplitPreset: (primary: ActiveTab, companion: SplitCompanionTab) => void;
   onUpdateRhythm: (patch: Partial<DailyRhythmDay>) => void;
@@ -166,6 +167,7 @@ export const DeskHomeView: React.FC<DeskHomeViewProps> = ({
   onOpenQuickNote,
   onOpenSearch,
   onOpenWorkspaceLauncher,
+  onOpenUrlInApp,
   onToggleSpotify,
   onOpenSplitPreset,
   onUpdateRhythm,
@@ -306,12 +308,7 @@ export const DeskHomeView: React.FC<DeskHomeViewProps> = ({
       onOpenSearch();
       return;
     }
-    const url = /^https?:\/\//i.test(q)
-      ? q
-      : /^[a-z0-9-]+(\.[a-z]{2,})+/i.test(q) && !/\s/.test(q)
-        ? `https://${q}`
-        : `https://www.google.com/search?q=${encodeURIComponent(q)}`;
-    window.open(url, 'duet_scribe_chrome_window', 'popup=yes,width=1080,height=760,noopener,noreferrer');
+    onOpenUrlInApp(q);
     setSearchDraft('');
   };
 
@@ -1066,11 +1063,10 @@ export const DeskHomeView: React.FC<DeskHomeViewProps> = ({
                 </div>
                 <div className="flex flex-wrap items-center gap-1.5">
                   {WORKSPACE_QUICK_CREATE.slice(0, 3).map((item) => (
-                    <a
+                    <button
                       key={item.id}
-                      href={item.url}
-                      target="_blank"
-                      rel="noopener noreferrer"
+                      type="button"
+                      onClick={() => onOpenUrlInApp(item.url, item.label)}
                       className="rounded-full border px-2.5 py-1 text-[11px] font-medium transition hover:bg-black/5"
                       style={{
                         borderColor: softBorder,
@@ -1078,7 +1074,7 @@ export const DeskHomeView: React.FC<DeskHomeViewProps> = ({
                       }}
                     >
                       {item.label}
-                    </a>
+                    </button>
                   ))}
                   <button
                     type="button"
@@ -1093,11 +1089,10 @@ export const DeskHomeView: React.FC<DeskHomeViewProps> = ({
 
               <div className="mt-3.5 flex flex-wrap items-center gap-2">
                 {coreWorkspaceApps.map((app) => (
-                  <a
+                  <button
                     key={app.id}
-                    href={app.url}
-                    target="_blank"
-                    rel="noopener noreferrer"
+                    type="button"
+                    onClick={() => onOpenUrlInApp(app.url, app.name)}
                     className="inline-flex items-center gap-2 rounded-2xl border px-3 py-2 text-xs font-medium transition hover:-translate-y-0.5"
                     style={{
                       borderColor: softBorder,
@@ -1118,16 +1113,15 @@ export const DeskHomeView: React.FC<DeskHomeViewProps> = ({
                       {app.badge}
                     </span>
                     <span>{app.name.replace('Google ', '').replace(' Web', '')}</span>
-                    <ExternalLink className="h-3 w-3 opacity-40" />
-                  </a>
+                    <Globe className="h-3 w-3 opacity-40" />
+                  </button>
                 ))}
 
                 {pinnedApps.map((pin) => (
-                  <a
+                  <button
                     key={pin.id}
-                    href={pin.url}
-                    target="_blank"
-                    rel="noopener noreferrer"
+                    type="button"
+                    onClick={() => onOpenUrlInApp(pin.url, pin.name)}
                     className="inline-flex items-center gap-2 rounded-2xl border px-3 py-2 text-xs font-medium transition hover:-translate-y-0.5"
                     style={{
                       borderColor: softBorder,
@@ -1141,8 +1135,8 @@ export const DeskHomeView: React.FC<DeskHomeViewProps> = ({
                       {pin.name.slice(0, 1).toUpperCase()}
                     </span>
                     <span>{pin.name}</span>
-                    <ExternalLink className="h-3 w-3 opacity-40" />
-                  </a>
+                    <Globe className="h-3 w-3 opacity-40" />
+                  </button>
                 ))}
               </div>
 
@@ -1157,12 +1151,12 @@ export const DeskHomeView: React.FC<DeskHomeViewProps> = ({
                   </span>
                   {recentDocs.slice(0, 3).map((doc) => {
                     const info = describeWorkspaceMime(doc.mimeType);
+                    const docUrl = doc.webViewLink || `https://drive.google.com/file/d/${doc.id}/view`;
                     return (
-                      <a
+                      <button
                         key={doc.id}
-                        href={doc.webViewLink || `https://drive.google.com/file/d/${doc.id}/view`}
-                        target="_blank"
-                        rel="noopener noreferrer"
+                        type="button"
+                        onClick={() => onOpenUrlInApp(docUrl, doc.name)}
                         className="inline-flex max-w-[240px] items-center gap-1.5 rounded-full border px-2.5 py-1 text-[11px] transition hover:bg-black/5"
                         style={{ borderColor: softBorder }}
                       >
@@ -1171,7 +1165,7 @@ export const DeskHomeView: React.FC<DeskHomeViewProps> = ({
                           style={{ color: isEink ? '#000000' : info.color }}
                         />
                         <span className="truncate font-medium">{doc.name}</span>
-                      </a>
+                      </button>
                     );
                   })}
                 </div>
