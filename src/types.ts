@@ -180,10 +180,20 @@ export interface GeminiChatMessage {
   timestamp: number;
 }
 
+export interface LastActivityItem {
+  kind: 'book' | 'notebook' | 'papers';
+  id: string;
+  title: string;
+  subtitle: string;
+  page?: number;
+  updatedAt: number;
+}
+
 export interface AppPreferences {
   theme: ThemeMode;
   stylusOnly: boolean;
   toolbarSide: 'left' | 'right';
+  sidebarCollapsed?: boolean;
   googleClientId?: string;
   sendToFolderId?: string;
   sendToFolderName?: string;

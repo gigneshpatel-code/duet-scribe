@@ -2,7 +2,9 @@ import React, { useEffect, useRef, useState } from 'react';
 import {
   ActiveTab,
   CalendarEventItem,
+  ConfirmDialogState,
   DailyPaperEdition,
+  LastActivityItem,
   Notebook,
   PdfBook,
   PinnedWebApp,
@@ -18,8 +20,11 @@ import {
   GOOGLE_WORKSPACE_APPS,
   WORKSPACE_QUICK_CREATE,
 } from '../services/workspaceCatalog';
+import { DailyRhythmDay } from '../services/dailyRhythm';
 import { NotebookThumb } from './NotebookThumb';
 import { SplitCompanionTab } from './SplitCompanionPane';
+import { WelcomeTasksPopover } from './WelcomeTasksPopover';
+import { DailyRitualModal } from './DailyRitualModal';
 import {
   ArrowRight,
   BookOpen,
@@ -33,6 +38,7 @@ import {
   ExternalLink,
   Feather,
   FileText,
+  Flame,
   Globe,
   Image as ImageIcon,
   LayoutGrid,
@@ -42,6 +48,7 @@ import {
   Newspaper,
   NotebookPen,
   PenLine,
+  PlayCircle,
   Search,
   Sparkles,
   Sun,
@@ -56,15 +63,23 @@ interface DeskHomeViewProps {
   theme: ThemeMode;
   workMode: WorkMode;
   pinnedApps: PinnedWebApp[];
+  rhythm: DailyRhythmDay;
+  streak: number;
+  lastActivity: LastActivityItem | null;
   onNavigate: (tab: ActiveTab) => void;
   onOpenBook: (book: PdfBook) => void;
   onOpenNotebook: (id: string) => void;
+  onResumeLastActivity: () => void;
   onOpenTodaysPage: () => void;
   onOpenQuickNote: () => void;
   onOpenSearch: () => void;
   onOpenWorkspaceLauncher: () => void;
   onToggleSpotify: () => void;
   onOpenSplitPreset: (primary: ActiveTab, companion: SplitCompanionTab) => void;
+  onUpdateRhythm: (patch: Partial<DailyRhythmDay>) => void;
+  onSaveWinOfDay: (winText: string) => void;
+  onRequestConfirm: (dialog: ConfirmDialogState) => void;
+  onToast: (msg: string) => void;
 }
 
 type WelcomeSceneId = 'vibrant' | 'coast' | 'watercolor' | 'custom';
@@ -140,23 +155,33 @@ export const DeskHomeView: React.FC<DeskHomeViewProps> = ({
   theme,
   workMode,
   pinnedApps,
+  rhythm,
+  streak,
+  lastActivity,
   onNavigate,
   onOpenBook,
   onOpenNotebook,
+  onResumeLastActivity,
   onOpenTodaysPage,
   onOpenQuickNote,
   onOpenSearch,
   onOpenWorkspaceLauncher,
   onToggleSpotify,
   onOpenSplitPreset,
+  onUpdateRhythm,
+  onSaveWinOfDay,
+  onRequestConfirm,
+  onToast,
 }) => {
   const workspaceSectionRef = useRef<HTMLDivElement | null>(null);
   const photoInputRef = useRef<HTMLInputElement | null>(null);
 
   const [now, setNow] = useState<Date>(() => new Date());
   const [todayEvents, setTodayEvents] = useState<CalendarEventItem[]>([]);
+  const [tomorrowEvents, setTomorrowEvents] = useState<CalendarEventItem[]>([]);
   const [recentDocs, setRecentDocs] = useState<WorkspaceFileItem[]>([]);
   const [calendarSignedIn, setCalendarSignedIn] = useState<boolean>(hasValidAccessToken());
+  const [showRitualModal, setShowRitualModal] = useState<boolean>(false);
 
   // Momentum Welcome state: editable name, daily main focus, quick search, scene picker
   const [userName, setUserName] = useState<string>(() => {
@@ -209,7 +234,10 @@ export const DeskHomeView: React.FC<DeskHomeViewProps> = ({
     if (!hasValidAccessToken()) return;
     setCalendarSignedIn(true);
     fetchBriefingCalendarEvents({ interactive: false })
-      .then((res) => setTodayEvents(res.today))
+      .then((res) => {
+        setTodayEvents(res.today);
+        setTomorrowEvents(res.tomorrow);
+      })
       .catch(() => {});
     listRecentWorkspaceFiles({ interactive: false, pageSize: 4 })
       .then((files) => setRecentDocs(files))
@@ -223,6 +251,7 @@ export const DeskHomeView: React.FC<DeskHomeViewProps> = ({
     } catch {
       // Ignore
     }
+    onUpdateRhythm({ focusDone: next.done });
   };
 
   const selectScene = (id: WelcomeSceneId) => {
@@ -291,6 +320,7 @@ export const DeskHomeView: React.FC<DeskHomeViewProps> = ({
   const isLight = theme === 'paper';
   const isReadingMode = workMode === 'reading';
   const hour = now.getHours();
+  const isEveningRitual = hour >= 17;
   const recentBooks = books.slice(0, 4);
   const recentNotebooks = notebooks.slice(0, 4);
 
@@ -312,6 +342,20 @@ export const DeskHomeView: React.FC<DeskHomeViewProps> = ({
       : WELCOME_SCENES.find((s) => s.id === sceneId) || WELCOME_SCENES[0];
 
   const useWhiteWelcomeText = !isEink && (activeSceneMeta.lightText || isDark);
+
+  const glassPillStyle = {
+    borderColor: isEink
+      ? '#000000'
+      : useWhiteWelcomeText
+        ? 'rgba(255,255,255,0.32)'
+        : '#EAE5DC',
+    backgroundColor: isEink
+      ? '#FFFFFF'
+      : useWhiteWelcomeText
+        ? 'rgba(255,255,255,0.18)'
+        : 'rgba(255,255,255,0.84)',
+    color: isEink ? '#000000' : useWhiteWelcomeText ? '#FFFFFF' : '#1E2720',
+  };
 
   // Bright, clean surface tokens for Desk section below the Momentum welcome screen
   const pageBg = isLight ? '#FAF9F6' : 'var(--bg-app)';
@@ -393,6 +437,27 @@ export const DeskHomeView: React.FC<DeskHomeViewProps> = ({
 
   const coreWorkspaceApps = GOOGLE_WORKSPACE_APPS.slice(0, 6);
 
+  const rhythmRings = [
+    {
+      id: 'focus',
+      label: 'Focus',
+      done: rhythm.focusDone || dailyFocus.done,
+      onClick: () => setShowRitualModal(true),
+    },
+    {
+      id: 'reading',
+      label: 'Reading',
+      done: rhythm.readingDone,
+      onClick: () => onNavigate('papers'),
+    },
+    {
+      id: 'journal',
+      label: 'Journal',
+      done: rhythm.journalOrFocusDone,
+      onClick: onOpenTodaysPage,
+    },
+  ];
+
   return (
     <div
       className="h-full overflow-y-auto scroll-smooth"
@@ -401,7 +466,7 @@ export const DeskHomeView: React.FC<DeskHomeViewProps> = ({
       {/* FULL-SCREEN MOMENTUM-STYLE BRIGHT OPENING WELCOME PAGE */}
       <section
         aria-label="Welcome Home"
-        className="relative flex min-h-[calc(100vh-44px)] w-full flex-col justify-between overflow-hidden px-5 py-6 sm:px-9 sm:py-7"
+        className="relative flex min-h-[calc(100vh-44px)] w-full flex-col justify-between overflow-hidden px-5 py-5 sm:px-9 sm:py-7"
         style={{
           backgroundColor: isEink ? '#FFFFFF' : isDark ? '#181C1F' : '#87B7DE',
         }}
@@ -415,7 +480,7 @@ export const DeskHomeView: React.FC<DeskHomeViewProps> = ({
               aria-hidden="true"
               className="pointer-events-none absolute inset-0 h-full w-full object-cover object-center select-none"
               style={{
-                opacity: isDark ? 0.58 : 1,
+                opacity: isDark ? 0.56 : 1,
               }}
             />
             {/* Balanced luminous veil so white Momentum typography shines crisply while keeping the scene vibrant */}
@@ -424,32 +489,51 @@ export const DeskHomeView: React.FC<DeskHomeViewProps> = ({
               style={{
                 background: activeSceneMeta.lightText
                   ? isDark
-                    ? 'linear-gradient(180deg, rgba(12,18,26,0.52) 0%, rgba(12,18,26,0.36) 50%, rgba(12,18,26,0.58) 100%)'
-                    : 'linear-gradient(180deg, rgba(18,38,62,0.18) 0%, rgba(18,38,62,0.24) 48%, rgba(18,32,24,0.34) 100%)'
+                    ? 'linear-gradient(180deg, rgba(12,18,26,0.54) 0%, rgba(12,18,26,0.38) 50%, rgba(12,18,26,0.62) 100%)'
+                    : 'linear-gradient(180deg, rgba(16,36,60,0.18) 0%, rgba(16,36,60,0.26) 48%, rgba(16,30,22,0.36) 100%)'
                   : 'linear-gradient(180deg, rgba(255,255,255,0.42) 0%, rgba(255,255,255,0.14) 52%, rgba(255,255,255,0.18) 100%)',
               }}
             />
           </>
         )}
 
-        {/* Momentum Top Bar: Quick Links (Left) + Weather (Right) */}
-        <div className="relative z-10 flex flex-wrap items-start justify-between gap-4">
+        {/* Momentum Top Bar: Guided Ritual & Quick Links (Left) + Weather (Right) */}
+        <div className="relative z-10 flex flex-wrap items-start justify-between gap-3">
           <div className="flex flex-wrap items-center gap-2">
+            {/* Guided Morning / Evening Ritual Pill */}
+            <button
+              type="button"
+              onClick={() => setShowRitualModal(true)}
+              className="inline-flex items-center gap-1.5 rounded-full border px-3.5 py-1.5 text-xs font-semibold shadow-sm backdrop-blur-md transition hover:scale-[1.02]"
+              style={
+                isEink
+                  ? { borderColor: '#000000', backgroundColor: '#000000', color: '#FFFFFF' }
+                  : useWhiteWelcomeText
+                    ? {
+                        borderColor: 'rgba(255,255,255,0.55)',
+                        backgroundColor: 'rgba(255,255,255,0.92)',
+                        color: '#1E2720',
+                      }
+                    : {
+                        borderColor: '#2E4A39',
+                        backgroundColor: '#2E4A39',
+                        color: '#FFFFFF',
+                      }
+              }
+            >
+              {isEveningRitual ? <Moon className="h-3.5 w-3.5" /> : <Sun className="h-3.5 w-3.5" />}
+              <span>{isEveningRitual ? 'Wrap Up Day' : 'Start My Day'}</span>
+            </button>
+
             {!isReadingMode && (
               <button
                 type="button"
                 onClick={onOpenWorkspaceLauncher}
                 className="inline-flex items-center gap-1.5 rounded-full border px-3.5 py-1.5 text-xs font-medium backdrop-blur-md transition hover:scale-[1.02]"
-                style={{
-                  borderColor: useWhiteWelcomeText ? 'rgba(255,255,255,0.32)' : softBorder,
-                  backgroundColor: useWhiteWelcomeText
-                    ? 'rgba(255,255,255,0.18)'
-                    : 'rgba(255,255,255,0.82)',
-                  color: useWhiteWelcomeText ? '#FFFFFF' : '#1E2720',
-                }}
+                style={glassPillStyle}
               >
                 <LayoutGrid className="h-3.5 w-3.5" />
-                <span>Links &amp; Suite</span>
+                <span>Suite &amp; Links</span>
               </button>
             )}
 
@@ -457,13 +541,7 @@ export const DeskHomeView: React.FC<DeskHomeViewProps> = ({
               type="button"
               onClick={onOpenTodaysPage}
               className="inline-flex items-center gap-1.5 rounded-full border px-3.5 py-1.5 text-xs font-medium backdrop-blur-md transition hover:scale-[1.02]"
-              style={{
-                borderColor: useWhiteWelcomeText ? 'rgba(255,255,255,0.32)' : softBorder,
-                backgroundColor: useWhiteWelcomeText
-                  ? 'rgba(255,255,255,0.18)'
-                  : 'rgba(255,255,255,0.82)',
-                color: useWhiteWelcomeText ? '#FFFFFF' : '#1E2720',
-              }}
+              style={glassPillStyle}
             >
               <Feather className="h-3.5 w-3.5" />
               <span>Today&rsquo;s Page</span>
@@ -473,13 +551,7 @@ export const DeskHomeView: React.FC<DeskHomeViewProps> = ({
               type="button"
               onClick={onToggleSpotify}
               className="inline-flex items-center gap-1.5 rounded-full border px-3.5 py-1.5 text-xs font-medium backdrop-blur-md transition hover:scale-[1.02]"
-              style={{
-                borderColor: useWhiteWelcomeText ? 'rgba(255,255,255,0.32)' : softBorder,
-                backgroundColor: useWhiteWelcomeText
-                  ? 'rgba(255,255,255,0.18)'
-                  : 'rgba(255,255,255,0.82)',
-                color: useWhiteWelcomeText ? '#FFFFFF' : '#1E2720',
-              }}
+              style={glassPillStyle}
             >
               <Music2 className="h-3.5 w-3.5" />
               <span>Spotify</span>
@@ -492,11 +564,17 @@ export const DeskHomeView: React.FC<DeskHomeViewProps> = ({
               <div
                 className="flex items-center gap-2 rounded-2xl border px-3.5 py-2 backdrop-blur-md"
                 style={{
-                  borderColor: useWhiteWelcomeText ? 'rgba(255,255,255,0.28)' : softBorder,
-                  backgroundColor: useWhiteWelcomeText
-                    ? 'rgba(255,255,255,0.16)'
-                    : 'rgba(255,255,255,0.82)',
-                  color: useWhiteWelcomeText ? '#FFFFFF' : '#1E2720',
+                  borderColor: isEink
+                    ? '#000000'
+                    : useWhiteWelcomeText
+                      ? 'rgba(255,255,255,0.28)'
+                      : softBorder,
+                  backgroundColor: isEink
+                    ? '#FFFFFF'
+                    : useWhiteWelcomeText
+                      ? 'rgba(255,255,255,0.16)'
+                      : 'rgba(255,255,255,0.82)',
+                  color: isEink ? '#000000' : useWhiteWelcomeText ? '#FFFFFF' : '#1E2720',
                 }}
               >
                 <CloudSun className="h-5 w-5" />
@@ -513,12 +591,12 @@ export const DeskHomeView: React.FC<DeskHomeViewProps> = ({
           </div>
         </div>
 
-        {/* MOMENTUM CENTER FOCAL HERO: Clock + Personal Greeting + Main Focus + Search */}
+        {/* MOMENTUM CENTER FOCAL HERO: Clock + Greeting + Main Focus + Daily Rhythm + Resume + Search */}
         <div
-          className="relative z-10 mx-auto my-auto flex w-full max-w-2xl flex-col items-center py-8 text-center"
+          className="relative z-10 mx-auto my-auto flex w-full max-w-2xl flex-col items-center py-6 text-center"
           style={{
             color: useWhiteWelcomeText ? '#FFFFFF' : '#1E2720',
-            textShadow: useWhiteWelcomeText ? '0 2px 24px rgba(10, 22, 34, 0.32)' : 'none',
+            textShadow: useWhiteWelcomeText ? '0 2px 24px rgba(10, 22, 34, 0.34)' : 'none',
           }}
         >
           <div className="text-xs font-medium tracking-[0.22em] uppercase opacity-90">
@@ -527,12 +605,12 @@ export const DeskHomeView: React.FC<DeskHomeViewProps> = ({
           </div>
 
           {/* Giant Crisp Momentum Live Clock */}
-          <div className="mt-2 text-7xl font-light tracking-tight tabular-nums sm:text-[104px] sm:leading-none">
+          <div className="mt-1.5 text-7xl font-light tracking-tight tabular-nums sm:text-[102px] sm:leading-none">
             {timeLine}
           </div>
 
           {/* Personal Greeting with Click-to-Personalize Name */}
-          <div className="mt-3 flex flex-wrap items-center justify-center gap-1.5 text-2xl font-medium tracking-tight sm:text-4xl">
+          <div className="mt-2.5 flex flex-wrap items-center justify-center gap-1.5 text-2xl font-medium tracking-tight sm:text-4xl">
             <span>{getGreeting(hour)}</span>
             {editingName ? (
               <form
@@ -569,7 +647,7 @@ export const DeskHomeView: React.FC<DeskHomeViewProps> = ({
           </div>
 
           {/* Momentum Signature: "What is your main focus for today?" */}
-          <div className="mt-7 w-full max-w-lg">
+          <div className="mt-6 w-full max-w-lg">
             {!dailyFocus.text ? (
               <form
                 onSubmit={(e) => {
@@ -592,7 +670,7 @@ export const DeskHomeView: React.FC<DeskHomeViewProps> = ({
                   value={focusDraft}
                   onChange={(e) => setFocusDraft(e.target.value)}
                   placeholder="Type your #1 goal and press Enter..."
-                  className="mt-2.5 w-full max-w-md border-b-2 bg-transparent pb-1.5 text-center text-lg font-medium outline-none placeholder:opacity-65 sm:text-xl"
+                  className="mt-2 w-full max-w-md border-b-2 bg-transparent pb-1.5 text-center text-lg font-medium outline-none placeholder:opacity-65 sm:text-xl"
                   style={{
                     borderColor: useWhiteWelcomeText
                       ? 'rgba(255,255,255,0.72)'
@@ -606,12 +684,13 @@ export const DeskHomeView: React.FC<DeskHomeViewProps> = ({
                 <span className="text-[11px] font-semibold tracking-[0.22em] uppercase opacity-85">
                   TODAY&rsquo;S MAIN FOCUS
                 </span>
-                <div className="group mt-2 inline-flex items-center gap-3 rounded-2xl border px-4 py-2 backdrop-blur-md"
+                <div
+                  className="group mt-2 inline-flex items-center gap-3 rounded-2xl border px-4 py-2 backdrop-blur-md"
                   style={{
-                    borderColor: useWhiteWelcomeText ? 'rgba(255,255,255,0.3)' : softBorder,
+                    borderColor: useWhiteWelcomeText ? 'rgba(255,255,255,0.32)' : softBorder,
                     backgroundColor: useWhiteWelcomeText
                       ? 'rgba(255,255,255,0.16)'
-                      : 'rgba(255,255,255,0.76)',
+                      : 'rgba(255,255,255,0.8)',
                   }}
                 >
                   <button
@@ -653,17 +732,82 @@ export const DeskHomeView: React.FC<DeskHomeViewProps> = ({
                 </div>
                 {dailyFocus.done && (
                   <span className="mt-1.5 text-xs font-medium opacity-95">
-                    Nice work — focus complete!
+                    Nice work — main focus complete!
                   </span>
                 )}
               </div>
             )}
           </div>
 
+          {/* TODAY'S RHYTHM (3 Gentle Completion Rings + Quiet Streak) & ONE-TAP RESUME */}
+          <div className="mt-5 flex flex-wrap items-center justify-center gap-2" style={{ textShadow: 'none' }}>
+            <div
+              className="inline-flex items-center gap-2.5 rounded-full border px-3.5 py-1.5 text-[11px] font-medium backdrop-blur-md"
+              style={glassPillStyle}
+            >
+              {rhythmRings.map((ring) => (
+                <button
+                  key={ring.id}
+                  type="button"
+                  onClick={ring.onClick}
+                  className="inline-flex items-center gap-1.5 transition hover:opacity-85"
+                >
+                  <span
+                    className="flex h-4 w-4 items-center justify-center rounded-full border transition"
+                    style={{
+                      borderColor: ring.done
+                        ? isEink
+                          ? '#000000'
+                          : '#34D399'
+                        : useWhiteWelcomeText
+                          ? 'rgba(255,255,255,0.55)'
+                          : 'rgba(30,39,32,0.35)',
+                      backgroundColor: ring.done
+                        ? isEink
+                          ? '#000000'
+                          : '#10B981'
+                        : 'transparent',
+                      color: '#FFFFFF',
+                    }}
+                  >
+                    {ring.done && <Check className="h-2.5 w-2.5" />}
+                  </span>
+                  <span>{ring.label}</span>
+                </button>
+              ))}
+
+              {streak > 0 && (
+                <>
+                  <span className="h-3 w-px opacity-30" style={{ backgroundColor: 'currentColor' }} />
+                  <span className="inline-flex items-center gap-1 font-semibold">
+                    <Flame className="h-3 w-3" style={{ color: isEink ? '#000000' : '#FBBF24' }} />
+                    <span>{streak}d</span>
+                  </span>
+                </>
+              )}
+            </div>
+
+            {/* One-Tap "Pick Up Where You Left Off" Glass Pill */}
+            {lastActivity && (
+              <button
+                type="button"
+                onClick={onResumeLastActivity}
+                title={`Resume ${lastActivity.title}`}
+                className="inline-flex max-w-[280px] items-center gap-1.5 rounded-full border px-3.5 py-1.5 text-[11px] font-medium backdrop-blur-md transition hover:scale-[1.02]"
+                style={glassPillStyle}
+              >
+                <PlayCircle className="h-3.5 w-3.5 shrink-0" />
+                <span className="truncate">
+                  Resume: <strong>{lastActivity.title}</strong> · {lastActivity.subtitle}
+                </span>
+              </button>
+            )}
+          </div>
+
           {/* Bright Translucent Momentum Search Bar (Google Web + App Search) */}
           <form
             onSubmit={handleQuickWebSearch}
-            className="mt-7 flex w-full max-w-md items-center gap-2 rounded-full border px-4 py-2.5 shadow-lg backdrop-blur-md"
+            className="mt-6 flex w-full max-w-md items-center gap-2 rounded-full border px-4 py-2.5 shadow-lg backdrop-blur-md"
             style={{
               borderColor: isEink
                 ? '#000000'
@@ -673,8 +817,8 @@ export const DeskHomeView: React.FC<DeskHomeViewProps> = ({
               backgroundColor: isEink
                 ? '#FFFFFF'
                 : useWhiteWelcomeText
-                  ? 'rgba(255,255,255,0.92)'
-                  : 'rgba(255,255,255,0.94)',
+                  ? 'rgba(255,255,255,0.93)'
+                  : 'rgba(255,255,255,0.95)',
               color: '#1F2421',
               textShadow: 'none',
             }}
@@ -698,8 +842,8 @@ export const DeskHomeView: React.FC<DeskHomeViewProps> = ({
           </form>
         </div>
 
-        {/* Momentum Bottom Footer: Scene Switcher (Left) + Daily Quote & Scroll to Desk (Center) + Quick Pad (Right) */}
-        <div className="relative z-10 flex flex-wrap items-end justify-between gap-3">
+        {/* Momentum Bottom Footer: Scene Switcher (Left) + Daily Quote & Scroll to Desk (Center) + Quick Pad & Tasks Popover (Right) */}
+        <div className="relative z-20 flex flex-wrap items-end justify-between gap-3">
           {/* Scene Switcher + Custom Photo Upload */}
           {!isEink ? (
             <div className="flex items-center gap-1.5">
@@ -722,7 +866,7 @@ export const DeskHomeView: React.FC<DeskHomeViewProps> = ({
                   borderColor: useWhiteWelcomeText ? 'rgba(255,255,255,0.3)' : softBorder,
                   backgroundColor: useWhiteWelcomeText
                     ? 'rgba(0,0,0,0.22)'
-                    : 'rgba(255,255,255,0.8)',
+                    : 'rgba(255,255,255,0.84)',
                   color: useWhiteWelcomeText ? '#FFFFFF' : '#1E2720',
                 }}
               >
@@ -739,7 +883,7 @@ export const DeskHomeView: React.FC<DeskHomeViewProps> = ({
                   borderColor: useWhiteWelcomeText ? 'rgba(255,255,255,0.3)' : softBorder,
                   backgroundColor: useWhiteWelcomeText
                     ? 'rgba(0,0,0,0.22)'
-                    : 'rgba(255,255,255,0.8)',
+                    : 'rgba(255,255,255,0.84)',
                   color: useWhiteWelcomeText ? '#FFFFFF' : '#1E2720',
                 }}
               >
@@ -755,7 +899,7 @@ export const DeskHomeView: React.FC<DeskHomeViewProps> = ({
             <p
               className="font-serif-scribe max-w-md text-xs italic sm:text-sm"
               style={{
-                color: useWhiteWelcomeText ? 'rgba(255,255,255,0.94)' : '#2B352D',
+                color: useWhiteWelcomeText ? 'rgba(255,255,255,0.95)' : '#2B352D',
                 textShadow: useWhiteWelcomeText ? '0 1px 12px rgba(0,0,0,0.45)' : 'none',
               }}
             >
@@ -768,36 +912,50 @@ export const DeskHomeView: React.FC<DeskHomeViewProps> = ({
                   behavior: isEink ? 'auto' : 'smooth',
                 })
               }
-              className="mt-2.5 inline-flex items-center gap-1.5 rounded-full border px-4 py-1.5 text-xs font-medium backdrop-blur-md transition hover:translate-y-0.5"
-              style={{
-                borderColor: useWhiteWelcomeText ? 'rgba(255,255,255,0.38)' : softBorder,
-                backgroundColor: useWhiteWelcomeText
-                  ? 'rgba(255,255,255,0.2)'
-                  : 'rgba(255,255,255,0.86)',
-                color: useWhiteWelcomeText ? '#FFFFFF' : '#1E2720',
-              }}
+              className="mt-2 inline-flex items-center gap-1.5 rounded-full border px-4 py-1.5 text-xs font-medium backdrop-blur-md transition hover:translate-y-0.5"
+              style={glassPillStyle}
             >
               <span>Your Desk, Papers &amp; Books</span>
               <ChevronDown className="h-3.5 w-3.5" />
             </button>
           </div>
 
-          {/* Right: Quick Scratchpad */}
-          <button
-            type="button"
-            onClick={onOpenQuickNote}
-            className="inline-flex items-center gap-1.5 rounded-full border px-3.5 py-1.5 text-xs font-medium backdrop-blur-md transition hover:scale-[1.02]"
-            style={{
-              borderColor: useWhiteWelcomeText ? 'rgba(255,255,255,0.34)' : softBorder,
-              backgroundColor: useWhiteWelcomeText
-                ? 'rgba(0,0,0,0.24)'
-                : 'rgba(255,255,255,0.85)',
-              color: useWhiteWelcomeText ? '#FFFFFF' : '#1E2720',
-            }}
-          >
-            <PenLine className="h-3.5 w-3.5" />
-            <span>Quick Pad</span>
-          </button>
+          {/* Right: Quick Pad + Momentum Quick Tasks Popover */}
+          <div className="flex items-center gap-2">
+            <button
+              type="button"
+              onClick={onOpenQuickNote}
+              className="inline-flex items-center gap-1.5 rounded-full border px-3.5 py-1.5 text-xs font-medium backdrop-blur-md transition hover:scale-[1.02]"
+              style={{
+                borderColor: isEink
+                  ? '#000000'
+                  : useWhiteWelcomeText
+                    ? 'rgba(255,255,255,0.34)'
+                    : softBorder,
+                backgroundColor: isEink
+                  ? '#FFFFFF'
+                  : useWhiteWelcomeText
+                    ? 'rgba(0,0,0,0.26)'
+                    : 'rgba(255,255,255,0.86)',
+                color: isEink ? '#000000' : useWhiteWelcomeText ? '#FFFFFF' : '#1E2720',
+              }}
+            >
+              <PenLine className="h-3.5 w-3.5" />
+              <span>Pad</span>
+            </button>
+
+            <WelcomeTasksPopover
+              theme={theme}
+              useWhiteButtonText={useWhiteWelcomeText}
+              onTaskCompletedDelta={(delta) =>
+                onUpdateRhythm({
+                  tasksCompleted: Math.max(0, (rhythm.tasksCompleted || 0) + delta),
+                })
+              }
+              onRequestConfirm={onRequestConfirm}
+              onToast={onToast}
+            />
+          </div>
         </div>
       </section>
 
@@ -1389,6 +1547,28 @@ export const DeskHomeView: React.FC<DeskHomeViewProps> = ({
           </section>
         </div>
       </div>
+
+      {/* Guided Start My Day / Wrap Up Day Ritual Modal */}
+      <DailyRitualModal
+        open={showRitualModal}
+        initialMode={isEveningRitual ? 'evening' : 'morning'}
+        theme={theme}
+        rhythm={rhythm}
+        streak={streak}
+        dailyFocusText={dailyFocus.text}
+        dailyFocusDone={dailyFocus.done}
+        todayEvents={todayEvents}
+        tomorrowEvents={tomorrowEvents}
+        latestEdition={latestEdition}
+        onClose={() => setShowRitualModal(false)}
+        onSetDailyFocus={(text) =>
+          persistFocus({ dateKey: getTodayKey(), text, done: false })
+        }
+        onSaveWinOfDay={onSaveWinOfDay}
+        onOpenPapers={() => onNavigate('papers')}
+        onOpenTodaysPage={onOpenTodaysPage}
+        onOpenMail={() => onNavigate('mail')}
+      />
     </div>
   );
 };

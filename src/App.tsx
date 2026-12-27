@@ -11,6 +11,7 @@ import {
   DriveFileItem,
   DriveFolderItem,
   InkStroke,
+  LastActivityItem,
   Notebook,
   PdfBook,
   PinnedSpotifyItem,
@@ -49,6 +50,13 @@ import {
 } from './services/googleDrive';
 import { initGoogleAuth, setRuntimeClientId } from './services/googleAuth';
 import { setAmbientSound, stopAmbientSound } from './services/ambientAudio';
+import {
+  computeQuietStreak,
+  DailyRhythmDay,
+  getLocalDateKey,
+  getTodayRhythm,
+  patchTodayRhythm,
+} from './services/dailyRhythm';
 import { DeskHomeView } from './components/DeskHomeView';
 import { LibraryView } from './components/LibraryView';
 import { PdfReaderView } from './components/PdfReaderView';
@@ -86,6 +94,8 @@ import {
   Music2,
   Newspaper,
   NotebookPen,
+  PanelLeftClose,
+  PanelLeftOpen,
   PenLine,
   Search,
   SlidersHorizontal,
@@ -171,6 +181,18 @@ export function App() {
     pinnedApps: [],
   });
 
+  const [rhythm, setRhythm] = useState<DailyRhythmDay>(() => getTodayRhythm());
+  const [streak, setStreak] = useState<number>(() => computeQuietStreak());
+  const [lastActivity, setLastActivity] = useState<LastActivityItem | null>(() => {
+    try {
+      const raw = localStorage.getItem('duet_scribe_last_activity_v1');
+      if (raw) return JSON.parse(raw) as LastActivityItem;
+    } catch {
+      // Ignore storage read errors
+    }
+    return null;
+  });
+
   const [confirmDialog, setConfirmDialog] = useState<ConfirmDialogState | null>(null);
   const [toast, setToast] = useState<string | null>(null);
   const [installPrompt, setInstallPrompt] = useState<BeforeInstallPromptEvent | null>(null);
@@ -178,6 +200,21 @@ export function App() {
   const showToast = (msg: string) => {
     setToast(msg);
   };
+
+  const updateRhythm = useCallback((patch: Partial<DailyRhythmDay>) => {
+    const next = patchTodayRhythm(patch);
+    setRhythm(next);
+    setStreak(computeQuietStreak());
+  }, []);
+
+  const recordLastActivity = useCallback((item: LastActivityItem) => {
+    setLastActivity(item);
+    try {
+      localStorage.setItem('duet_scribe_last_activity_v1', JSON.stringify(item));
+    } catch {
+      // Ignore storage write errors
+    }
+  }, []);
 
   const loadDailyPapers = useCallback(async () => {
     setLoadingFeed(true);
@@ -327,15 +364,25 @@ export function App() {
       showToast('Book file data could not be loaded.');
       return;
     }
+    const pageNum = targetPage || book.currentPage || 1;
     const updated: PdfBook = {
       ...book,
-      currentPage: targetPage || book.currentPage,
+      currentPage: pageNum,
       lastOpenedAt: Date.now(),
     };
     await saveBookMeta(updated);
     setBooks((prev) =>
       prev.map((b) => (b.id === book.id ? updated : b)).sort((a, b) => b.lastOpenedAt - a.lastOpenedAt)
     );
+    updateRhythm({ readingDone: true });
+    recordLastActivity({
+      kind: 'book',
+      id: book.id,
+      title: book.title,
+      subtitle: `${book.format === 'epub' ? 'Ch.' : 'p.'} ${pageNum} of ${book.pageCount}`,
+      page: pageNum,
+      updatedAt: Date.now(),
+    });
     setActiveBookBytes(bytes);
     setActiveBookId(book.id);
   };
@@ -343,6 +390,16 @@ export function App() {
   const handleUpdateBook = (next: PdfBook) => {
     setBooks((prev) => prev.map((b) => (b.id === next.id ? next : b)));
     void saveBookMeta(next);
+    if (activeBookId === next.id) {
+      recordLastActivity({
+        kind: 'book',
+        id: next.id,
+        title: next.title,
+        subtitle: `${next.format === 'epub' ? 'Ch.' : 'p.'} ${next.currentPage} of ${next.pageCount}`,
+        page: next.currentPage,
+        updatedAt: Date.now(),
+      });
+    }
   };
 
   const handleImportLocalFiles = async (files: FileList | File[]) => {
@@ -922,14 +979,25 @@ export function App() {
   };
 
   const handleOpenNotebookAtPage = (id: string, pageIndex?: number) => {
-    if (typeof pageIndex === 'number') {
-      const target = notebooks.find((n) => n.id === id);
-      if (target) {
-        const clamped = Math.max(0, Math.min(target.pages.length - 1, pageIndex));
-        if (target.currentPageIndex !== clamped) {
-          handleUpdateNotebook({ ...target, currentPageIndex: clamped });
-        }
+    const target = notebooks.find((n) => n.id === id);
+    let resolvedPageIdx = target?.currentPageIndex || 0;
+    if (typeof pageIndex === 'number' && target) {
+      const clamped = Math.max(0, Math.min(target.pages.length - 1, pageIndex));
+      resolvedPageIdx = clamped;
+      if (target.currentPageIndex !== clamped) {
+        handleUpdateNotebook({ ...target, currentPageIndex: clamped });
       }
+    }
+    updateRhythm({ journalOrFocusDone: true });
+    if (target) {
+      recordLastActivity({
+        kind: 'notebook',
+        id: target.id,
+        title: target.title,
+        subtitle: `Page ${resolvedPageIdx + 1}`,
+        page: resolvedPageIdx,
+        updatedAt: Date.now(),
+      });
     }
     setActiveBookId(null);
     setActiveBookBytes(null);
@@ -939,10 +1007,7 @@ export function App() {
 
   const handleOpenTodaysPage = () => {
     const nowDate = new Date();
-    const y = nowDate.getFullYear();
-    const m = String(nowDate.getMonth() + 1).padStart(2, '0');
-    const d = String(nowDate.getDate()).padStart(2, '0');
-    const dateKey = `${y}-${m}-${d}`;
+    const dateKey = getLocalDateKey(nowDate);
     const heading = nowDate.toLocaleDateString([], {
       weekday: 'long',
       day: 'numeric',
@@ -955,10 +1020,20 @@ export function App() {
       (n) => n.id === 'nb_daily_journal' || n.title.toLowerCase() === 'daily journal'
     );
 
+    updateRhythm({ journalOrFocusDone: true });
+
     if (existing) {
       const idx = existing.pages.findIndex((p) => p.dateKey === dateKey);
       if (idx >= 0) {
         handleUpdateNotebook({ ...existing, currentPageIndex: idx, updatedAt: now });
+        recordLastActivity({
+          kind: 'notebook',
+          id: existing.id,
+          title: existing.title,
+          subtitle: `Today · Page ${idx + 1}`,
+          page: idx,
+          updatedAt: now,
+        });
         setActiveBookId(null);
         setActiveBookBytes(null);
         setActiveNotebookId(existing.id);
@@ -980,6 +1055,14 @@ export function App() {
         updatedAt: now,
       };
       handleUpdateNotebook(updated);
+      recordLastActivity({
+        kind: 'notebook',
+        id: updated.id,
+        title: updated.title,
+        subtitle: `Today · Page ${updated.pages.length}`,
+        page: updated.pages.length - 1,
+        updatedAt: now,
+      });
       setActiveBookId(null);
       setActiveBookBytes(null);
       setActiveNotebookId(updated.id);
@@ -1006,6 +1089,14 @@ export function App() {
         updatedAt: now,
       };
       handleCreateNotebook(created);
+      recordLastActivity({
+        kind: 'notebook',
+        id: created.id,
+        title: created.title,
+        subtitle: 'Today · Page 1',
+        page: 0,
+        updatedAt: now,
+      });
       setActiveBookId(null);
       setActiveBookBytes(null);
       setActiveNotebookId(created.id);
@@ -1116,6 +1207,10 @@ export function App() {
           setFocusRunning(false);
           stopAmbientSound();
           setAmbientSoundState('off');
+          updateRhythm({
+            journalOrFocusDone: true,
+            focusMinutes: (getTodayRhythm().focusMinutes || 0) + focusPresetMinutes,
+          });
           showToast('Focus session complete — well done!');
           return focusPresetMinutes * 60;
         }
@@ -1123,7 +1218,7 @@ export function App() {
       });
     }, 1000);
     return () => window.clearInterval(id);
-  }, [focusPresetMinutes, focusRunning]);
+  }, [focusPresetMinutes, focusRunning, updateRhythm]);
 
   useEffect(() => {
     return () => {
@@ -1136,6 +1231,17 @@ export function App() {
     setActiveBookId(null);
     setActiveBookBytes(null);
     setActiveNotebookId(null);
+    if (tab === 'papers') {
+      updateRhythm({ readingDone: true });
+      const latest = dailyFeed?.editions?.[0];
+      recordLastActivity({
+        kind: 'papers',
+        id: selectedEditionId || latest?.id || 'latest',
+        title: 'The Daily Papers',
+        subtitle: latest?.editionLabel || 'Personal Daily Edition',
+        updatedAt: Date.now(),
+      });
+    }
     if (tab !== 'desk') {
       setRecentTabs((prev) => [tab, ...prev.filter((t) => t !== tab)].slice(0, 3));
     }
@@ -1324,6 +1430,84 @@ export function App() {
     return created;
   };
 
+  const handleResumeLastActivity = () => {
+    if (!lastActivity) {
+      navigateTab('library');
+      return;
+    }
+    if (lastActivity.kind === 'book') {
+      const target = books.find((b) => b.id === lastActivity.id);
+      if (target) {
+        void handleOpenBook(target, lastActivity.page);
+      } else {
+        navigateTab('library');
+        showToast('That book is no longer on your shelf.');
+      }
+      return;
+    }
+    if (lastActivity.kind === 'notebook') {
+      const target = notebooks.find((n) => n.id === lastActivity.id);
+      if (target) {
+        handleOpenNotebookAtPage(target.id, lastActivity.page);
+      } else {
+        navigateTab('notebooks');
+        showToast('That notebook is no longer on your shelf.');
+      }
+      return;
+    }
+    if (lastActivity.kind === 'papers') {
+      if (lastActivity.id && lastActivity.id !== 'latest') {
+        setSelectedEditionId(lastActivity.id);
+      }
+      navigateTab('papers');
+    }
+  };
+
+  const handleSaveWinOfDay = (winText: string) => {
+    const trimmed = winText.trim();
+    if (!trimmed) return;
+    updateRhythm({ winOfTheDay: trimmed, journalOrFocusDone: true });
+
+    const journal = ensureDailyJournalNotebook();
+    const todayKey = getLocalDateKey();
+    const pageIdx = journal.pages.findIndex((p) => p.dateKey === todayKey);
+    const targetIdx = pageIdx >= 0 ? pageIdx : journal.pages.length - 1;
+    const targetPage = journal.pages[targetIdx];
+    if (!targetPage) {
+      showToast('Saved your Win of the Day.');
+      return;
+    }
+
+    const now = Date.now();
+    const noteText = `Win of the Day: ${trimmed}`;
+    const existingWinIdx = targetPage.notes.findIndex((n) =>
+      n.text.startsWith('Win of the Day:')
+    );
+    const updatedNotes: StickyNote[] =
+      existingWinIdx >= 0
+        ? targetPage.notes.map((n, i) =>
+            i === existingWinIdx ? { ...n, text: noteText, updatedAt: now } : n
+          )
+        : [
+            ...targetPage.notes,
+            {
+              id: `win_${todayKey}_${now}`,
+              x: 0.08,
+              y: 0.72,
+              text: noteText,
+              color: 'sage',
+              createdAt: now,
+              updatedAt: now,
+            },
+          ];
+
+    const updatedPages = journal.pages.map((p, i) =>
+      i === targetIdx ? { ...p, notes: updatedNotes } : p
+    );
+    handleUpdateNotebook({ ...journal, pages: updatedPages, updatedAt: now });
+    showToast('Saved your Win of the Day to Today’s Journal.');
+  };
+
   const startSplitResize = (e: React.PointerEvent<HTMLDivElement>) => {
     e.preventDefault();
     const container = splitContainerRef.current;
@@ -1352,6 +1536,21 @@ export function App() {
     ) || null;
 
   const cycleTheme = (mode: ThemeMode) => updatePrefs({ theme: mode });
+  const sidebarCollapsed = Boolean(prefs.sidebarCollapsed);
+  const THEME_ORDER: ThemeMode[] = ['paper', 'sepia', 'dark', 'eink'];
+  const cycleNextTheme = () => {
+    const idx = THEME_ORDER.indexOf(prefs.theme);
+    const next = THEME_ORDER[(idx + 1) % THEME_ORDER.length];
+    cycleTheme(next);
+  };
+  const ActiveThemeIcon =
+    prefs.theme === 'sepia'
+      ? Sunset
+      : prefs.theme === 'dark'
+        ? Moon
+        : prefs.theme === 'eink'
+          ? Contrast
+          : Sun;
 
   const allNavItems: Array<{
     id: ActiveTab;
@@ -1402,46 +1601,108 @@ export function App() {
       className="flex h-full w-full flex-col sm:flex-row"
       style={{ backgroundColor: 'var(--bg-app)', color: 'var(--text-primary)' }}
     >
-      {/* Left Navigation Rail (Tablet/Desktop) — hidden when inside full-screen reader/editor */}
+      {/* Left Navigation Rail (Collapsible Slim Zen Rail on Tablet/Desktop) */}
       {!isFullscreenWorkspace && (
         <aside
-          className="hidden w-60 shrink-0 flex-col justify-between border-r p-4 sm:flex"
+          className={`hidden shrink-0 flex-col justify-between border-r sm:flex ${
+            prefs.theme === 'eink' ? '' : 'transition-all duration-200'
+          } ${sidebarCollapsed ? 'w-[68px] items-center px-2 py-3.5' : 'w-60 p-4'}`}
           style={{
             backgroundColor: 'var(--bg-surface)',
             borderColor: 'var(--border-hairline)',
           }}
         >
-          <div>
-            {/* Brand Wordmark */}
-            <div className="flex items-center gap-2.5 px-2 py-2">
-              <div
-                className="flex h-9 w-9 items-center justify-center rounded-xl"
-                style={{
-                  backgroundColor: 'var(--accent)',
-                  color: 'var(--accent-contrast)',
-                }}
-              >
-                <NotebookPen className="h-5 w-5" />
+          <div className={sidebarCollapsed ? 'flex w-full flex-col items-center' : 'w-full'}>
+            {/* Brand Wordmark + Zen Rail Collapse Toggle */}
+            {sidebarCollapsed ? (
+              <div className="flex flex-col items-center gap-2 py-1">
+                <button
+                  type="button"
+                  onClick={() => navigateTab('desk')}
+                  title="Duet Scribe — Home"
+                  className="flex h-9 w-9 items-center justify-center rounded-xl"
+                  style={{
+                    backgroundColor: 'var(--accent)',
+                    color: 'var(--accent-contrast)',
+                  }}
+                >
+                  <NotebookPen className="h-5 w-5" />
+                </button>
+                <button
+                  type="button"
+                  onClick={() => updatePrefs({ sidebarCollapsed: false })}
+                  title="Expand Sidebar"
+                  aria-label="Expand Sidebar"
+                  className="flex h-8 w-8 items-center justify-center rounded-lg hover:bg-black/5"
+                  style={{ color: 'var(--text-muted)' }}
+                >
+                  <PanelLeftOpen className="h-4 w-4" />
+                </button>
               </div>
-              <div>
-                <div className="font-serif-scribe text-lg font-semibold leading-none">
-                  Duet Scribe
+            ) : (
+              <div className="flex items-center justify-between gap-2 px-1.5 py-1.5">
+                <div className="flex items-center gap-2.5 min-w-0">
+                  <div
+                    className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl"
+                    style={{
+                      backgroundColor: 'var(--accent)',
+                      color: 'var(--accent-contrast)',
+                    }}
+                  >
+                    <NotebookPen className="h-5 w-5" />
+                  </div>
+                  <div className="min-w-0">
+                    <div className="font-serif-scribe truncate text-lg font-semibold leading-none">
+                      Duet Scribe
+                    </div>
+                    <div className="mt-1 truncate text-[11px]" style={{ color: 'var(--text-muted)' }}>
+                      {workMode === 'reading'
+                        ? 'Reading Sanctuary'
+                        : workMode === 'work'
+                          ? 'Work OS Mode'
+                          : 'Tablet Paper OS'}
+                    </div>
+                  </div>
                 </div>
-                <div className="mt-1 text-[11px]" style={{ color: 'var(--text-muted)' }}>
-                  {workMode === 'reading'
-                    ? 'Reading Sanctuary'
-                    : workMode === 'work'
-                      ? 'Work OS Mode'
-                      : 'Tablet Paper OS'}
-                </div>
+                <button
+                  type="button"
+                  onClick={() => updatePrefs({ sidebarCollapsed: true })}
+                  title="Collapse to Zen Rail"
+                  aria-label="Collapse to Zen Rail"
+                  className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg hover:bg-black/5"
+                  style={{ color: 'var(--text-muted)' }}
+                >
+                  <PanelLeftClose className="h-4 w-4" />
+                </button>
               </div>
-            </div>
+            )}
 
             {/* Primary Nav */}
-            <nav className="mt-5 space-y-1" aria-label="Main navigation">
+            <nav
+              className={sidebarCollapsed ? 'mt-3 flex w-full flex-col items-center gap-1.5' : 'mt-5 space-y-1'}
+              aria-label="Main navigation"
+            >
               {visibleNavItems.map((item) => {
                 const Icon = item.icon;
                 const active = activeTab === item.id;
+                if (sidebarCollapsed) {
+                  return (
+                    <button
+                      key={item.id}
+                      type="button"
+                      onClick={() => navigateTab(item.id)}
+                      title={item.label}
+                      aria-label={item.label}
+                      className="relative flex h-10 w-10 items-center justify-center rounded-xl transition"
+                      style={{
+                        backgroundColor: active ? 'var(--accent)' : 'transparent',
+                        color: active ? 'var(--accent-contrast)' : 'var(--text-secondary)',
+                      }}
+                    >
+                      <Icon className="h-[19px] w-[19px]" />
+                    </button>
+                  );
+                }
                 return (
                   <button
                     key={item.id}
@@ -1473,27 +1734,42 @@ export function App() {
                 );
               })}
 
-              {!isReadingMode && (
-                <button
-                  type="button"
-                  onClick={() => setShowWorkspaceLauncher(true)}
-                  className="mt-2 flex w-full items-center justify-between rounded-xl border px-3 py-2 text-sm font-medium transition hover:bg-black/5"
-                  style={{
-                    borderColor: 'var(--border-hairline)',
-                    color: 'var(--text-primary)',
-                  }}
-                >
-                  <span className="flex items-center gap-3">
-                    <LayoutGrid className="h-[18px] w-[18px]" style={{ color: 'var(--accent-warm)' }} />
-                    <span>Workspace Suite</span>
-                  </span>
-                </button>
-              )}
+              {!isReadingMode &&
+                (sidebarCollapsed ? (
+                  <button
+                    type="button"
+                    onClick={() => setShowWorkspaceLauncher(true)}
+                    title="Workspace Suite & Links"
+                    aria-label="Workspace Suite & Links"
+                    className="mt-1 flex h-10 w-10 items-center justify-center rounded-xl border transition hover:bg-black/5"
+                    style={{
+                      borderColor: 'var(--border-hairline)',
+                      color: 'var(--accent-warm)',
+                    }}
+                  >
+                    <LayoutGrid className="h-[18px] w-[18px]" />
+                  </button>
+                ) : (
+                  <button
+                    type="button"
+                    onClick={() => setShowWorkspaceLauncher(true)}
+                    className="mt-2 flex w-full items-center justify-between rounded-xl border px-3 py-2 text-sm font-medium transition hover:bg-black/5"
+                    style={{
+                      borderColor: 'var(--border-hairline)',
+                      color: 'var(--text-primary)',
+                    }}
+                  >
+                    <span className="flex items-center gap-3">
+                      <LayoutGrid className="h-[18px] w-[18px]" style={{ color: 'var(--accent-warm)' }} />
+                      <span>Workspace Suite</span>
+                    </span>
+                  </button>
+                ))}
             </nav>
           </div>
 
           {/* Bottom Controls: Paper Mode + ChromeOS Install */}
-          <div className="space-y-3">
+          <div className={sidebarCollapsed ? 'flex flex-col items-center gap-2' : 'space-y-3'}>
             {installPrompt && (
               <button
                 type="button"
@@ -1501,56 +1777,78 @@ export function App() {
                   await installPrompt.prompt();
                   setInstallPrompt(null);
                 }}
-                className="flex w-full items-center justify-center gap-2 rounded-xl border px-3 py-2 text-xs font-medium transition hover:bg-black/5"
+                title="Install on Chromebook"
+                className={
+                  sidebarCollapsed
+                    ? 'flex h-10 w-10 items-center justify-center rounded-xl border transition hover:bg-black/5'
+                    : 'flex w-full items-center justify-center gap-2 rounded-xl border px-3 py-2 text-xs font-medium transition hover:bg-black/5'
+                }
                 style={{ borderColor: 'var(--border-hairline)' }}
               >
                 <Download className="h-3.5 w-3.5" />
-                <span>Install on Chromebook</span>
+                {!sidebarCollapsed && <span>Install on Chromebook</span>}
               </button>
             )}
 
-            <div
-              className="rounded-2xl border p-2.5"
-              style={{
-                borderColor: 'var(--border-hairline)',
-                backgroundColor: 'var(--bg-app)',
-              }}
-            >
-              <div
-                className="mb-2 px-1 text-[10px] font-semibold tracking-wider uppercase"
-                style={{ color: 'var(--text-muted)' }}
+            {sidebarCollapsed ? (
+              <button
+                type="button"
+                onClick={cycleNextTheme}
+                title={`Reading Light: ${prefs.theme} (tap to cycle)`}
+                aria-label="Cycle Reading Light theme"
+                className="flex h-10 w-10 items-center justify-center rounded-xl border transition hover:bg-black/5"
+                style={{
+                  borderColor: 'var(--border-hairline)',
+                  backgroundColor: 'var(--bg-app)',
+                  color: 'var(--text-primary)',
+                }}
               >
-                Reading Light
+                <ActiveThemeIcon className="h-4 w-4" />
+              </button>
+            ) : (
+              <div
+                className="rounded-2xl border p-2.5"
+                style={{
+                  borderColor: 'var(--border-hairline)',
+                  backgroundColor: 'var(--bg-app)',
+                }}
+              >
+                <div
+                  className="mb-2 px-1 text-[10px] font-semibold tracking-wider uppercase"
+                  style={{ color: 'var(--text-muted)' }}
+                >
+                  Reading Light
+                </div>
+                <div className="grid grid-cols-4 gap-1">
+                  {(
+                    [
+                      ['paper', 'Paper', Sun],
+                      ['sepia', 'Warm', Sunset],
+                      ['dark', 'Dark', Moon],
+                      ['eink', 'E-Ink', Contrast],
+                    ] as Array<[ThemeMode, string, React.FC<{ className?: string }>]>
+                  ).map(([mode, label, Icon]) => {
+                    const selected = prefs.theme === mode;
+                    return (
+                      <button
+                        key={mode}
+                        type="button"
+                        onClick={() => cycleTheme(mode)}
+                        className="flex flex-col items-center gap-1 rounded-xl py-1.5 text-[10px] font-medium transition"
+                        style={{
+                          backgroundColor: selected ? 'var(--bg-elevated)' : 'transparent',
+                          color: selected ? 'var(--text-primary)' : 'var(--text-muted)',
+                          boxShadow: selected ? '0 1px 4px rgba(0,0,0,0.08)' : 'none',
+                        }}
+                      >
+                        <Icon className="h-3.5 w-3.5" />
+                        <span>{label}</span>
+                      </button>
+                    );
+                  })}
+                </div>
               </div>
-              <div className="grid grid-cols-4 gap-1">
-                {(
-                  [
-                    ['paper', 'Paper', Sun],
-                    ['sepia', 'Warm', Sunset],
-                    ['dark', 'Dark', Moon],
-                    ['eink', 'E-Ink', Contrast],
-                  ] as Array<[ThemeMode, string, React.FC<{ className?: string }>]>
-                ).map(([mode, label, Icon]) => {
-                  const selected = prefs.theme === mode;
-                  return (
-                    <button
-                      key={mode}
-                      type="button"
-                      onClick={() => cycleTheme(mode)}
-                      className="flex flex-col items-center gap-1 rounded-xl py-1.5 text-[10px] font-medium transition"
-                      style={{
-                        backgroundColor: selected ? 'var(--bg-elevated)' : 'transparent',
-                        color: selected ? 'var(--text-primary)' : 'var(--text-muted)',
-                        boxShadow: selected ? '0 1px 4px rgba(0,0,0,0.08)' : 'none',
-                      }}
-                    >
-                      <Icon className="h-3.5 w-3.5" />
-                      <span>{label}</span>
-                    </button>
-                  );
-                })}
-              </div>
-            </div>
+            )}
           </div>
         </aside>
       )}
@@ -1804,15 +2102,23 @@ export function App() {
                 theme={prefs.theme}
                 workMode={workMode}
                 pinnedApps={pinnedApps}
+                rhythm={rhythm}
+                streak={streak}
+                lastActivity={lastActivity}
                 onNavigate={navigateTab}
                 onOpenBook={(b) => void handleOpenBook(b)}
                 onOpenNotebook={(id) => handleOpenNotebookAtPage(id)}
+                onResumeLastActivity={handleResumeLastActivity}
                 onOpenTodaysPage={handleOpenTodaysPage}
                 onOpenQuickNote={() => setShowQuickNote(true)}
                 onOpenSearch={() => setShowCommandSearch(true)}
                 onOpenWorkspaceLauncher={() => setShowWorkspaceLauncher(true)}
                 onToggleSpotify={handleToggleSpotify}
                 onOpenSplitPreset={handleOpenSplitPreset}
+                onUpdateRhythm={updateRhythm}
+                onSaveWinOfDay={handleSaveWinOfDay}
+                onRequestConfirm={setConfirmDialog}
+                onToast={showToast}
               />
             ) : activeTab === 'library' ? (
               <LibraryView
@@ -1863,7 +2169,23 @@ export function App() {
                 theme={prefs.theme}
                 stylusOnly={prefs.stylusOnly}
                 toolbarSide={prefs.toolbarSide}
-                onSelectNotebook={setActiveNotebookId}
+                onSelectNotebook={(id) => {
+                  setActiveNotebookId(id);
+                  if (id) {
+                    const target = notebooks.find((n) => n.id === id);
+                    updateRhythm({ journalOrFocusDone: true });
+                    if (target) {
+                      recordLastActivity({
+                        kind: 'notebook',
+                        id: target.id,
+                        title: target.title,
+                        subtitle: `Page ${(target.currentPageIndex || 0) + 1}`,
+                        page: target.currentPageIndex || 0,
+                        updatedAt: Date.now(),
+                      });
+                    }
+                  }
+                }}
                 onOpenTodaysPage={handleOpenTodaysPage}
                 onCreateNotebook={handleCreateNotebook}
                 onUpdateNotebook={handleUpdateNotebook}
