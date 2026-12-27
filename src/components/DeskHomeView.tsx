@@ -5,11 +5,21 @@ import {
   DailyPaperEdition,
   Notebook,
   PdfBook,
+  PinnedWebApp,
   ThemeMode,
+  WorkMode,
+  WorkspaceFileItem,
 } from '../types';
 import { hasValidAccessToken, initGoogleAuth } from '../services/googleAuth';
 import { fetchBriefingCalendarEvents } from '../services/googleCalendar';
+import { listRecentWorkspaceFiles } from '../services/googleDrive';
+import {
+  describeWorkspaceMime,
+  GOOGLE_WORKSPACE_APPS,
+  WORKSPACE_QUICK_CREATE,
+} from '../services/workspaceCatalog';
 import { NotebookThumb } from './NotebookThumb';
+import { SplitCompanionTab } from './SplitCompanionPane';
 import {
   ArrowRight,
   BookOpen,
@@ -17,7 +27,11 @@ import {
   Clock,
   Cloud,
   CloudSun,
+  Columns2,
+  ExternalLink,
   Feather,
+  FileText,
+  LayoutGrid,
   Mail,
   Moon,
   Newspaper,
@@ -32,12 +46,16 @@ interface DeskHomeViewProps {
   notebooks: Notebook[];
   latestEdition: DailyPaperEdition | null;
   theme: ThemeMode;
+  workMode: WorkMode;
+  pinnedApps: PinnedWebApp[];
   onNavigate: (tab: ActiveTab) => void;
   onOpenBook: (book: PdfBook) => void;
   onOpenNotebook: (id: string) => void;
   onOpenTodaysPage: () => void;
   onOpenQuickNote: () => void;
   onOpenSearch: () => void;
+  onOpenWorkspaceLauncher: () => void;
+  onOpenSplitPreset: (primary: ActiveTab, companion: SplitCompanionTab) => void;
 }
 
 const COVER_TONES: Record<
@@ -67,15 +85,20 @@ export const DeskHomeView: React.FC<DeskHomeViewProps> = ({
   notebooks,
   latestEdition,
   theme,
+  workMode,
+  pinnedApps,
   onNavigate,
   onOpenBook,
   onOpenNotebook,
   onOpenTodaysPage,
   onOpenQuickNote,
   onOpenSearch,
+  onOpenWorkspaceLauncher,
+  onOpenSplitPreset,
 }) => {
   const [now, setNow] = useState<Date>(() => new Date());
   const [todayEvents, setTodayEvents] = useState<CalendarEventItem[]>([]);
+  const [recentDocs, setRecentDocs] = useState<WorkspaceFileItem[]>([]);
   const [calendarSignedIn, setCalendarSignedIn] = useState<boolean>(hasValidAccessToken());
 
   useEffect(() => {
@@ -90,11 +113,15 @@ export const DeskHomeView: React.FC<DeskHomeViewProps> = ({
     fetchBriefingCalendarEvents({ interactive: false })
       .then((res) => setTodayEvents(res.today))
       .catch(() => {});
+    listRecentWorkspaceFiles({ interactive: false, pageSize: 4 })
+      .then((files) => setRecentDocs(files))
+      .catch(() => {});
   }, []);
 
   const isEink = theme === 'eink';
   const isDark = theme === 'dark';
   const isLight = theme === 'paper';
+  const isReadingMode = workMode === 'reading';
   const hour = now.getHours();
   const recentBooks = books.slice(0, 4);
   const recentNotebooks = notebooks.slice(0, 4);
@@ -125,18 +152,21 @@ export const DeskHomeView: React.FC<DeskHomeViewProps> = ({
     label: string;
     icon: React.ReactNode;
     dotColor: string;
+    readingVisible?: boolean;
   }> = [
     {
       id: 'library',
       label: 'Library',
       icon: <BookOpen className="h-4 w-4" />,
       dotColor: isDark ? '#E3B06A' : '#A66B24',
+      readingVisible: true,
     },
     {
       id: 'papers',
       label: 'Daily Papers',
       icon: <Newspaper className="h-4 w-4" />,
       dotColor: isDark ? '#E28A8A' : '#8C232B',
+      readingVisible: true,
     },
     {
       id: 'calendar',
@@ -155,6 +185,7 @@ export const DeskHomeView: React.FC<DeskHomeViewProps> = ({
       label: 'Notebooks',
       icon: <NotebookPen className="h-4 w-4" />,
       dotColor: isDark ? '#E39A88' : '#9E4B3B',
+      readingVisible: true,
     },
     {
       id: 'drive',
@@ -164,12 +195,18 @@ export const DeskHomeView: React.FC<DeskHomeViewProps> = ({
     },
   ];
 
+  const visibleQuickApps = isReadingMode
+    ? quickApps.filter((a) => a.readingVisible)
+    : quickApps;
+
+  const coreWorkspaceApps = GOOGLE_WORKSPACE_APPS.slice(0, 6);
+
   return (
     <div
       className="h-full overflow-y-auto px-4 py-5 sm:px-8 sm:py-8"
       style={{ backgroundColor: pageBg, color: 'var(--text-primary)' }}
     >
-      <div className="mx-auto max-w-5xl space-y-8 pb-10">
+      <div className="mx-auto max-w-5xl space-y-7 pb-10">
         {/* Bright, Serene Rolling Hills & Wildflowers Launch Hero */}
         <header
           className="relative flex min-h-[245px] flex-col justify-between overflow-hidden rounded-[28px] border p-6 sm:min-h-[295px] sm:p-8"
@@ -213,6 +250,7 @@ export const DeskHomeView: React.FC<DeskHomeViewProps> = ({
                 }}
               >
                 {dateLine}
+                {workMode !== 'all' ? ` · ${workMode} mode` : ''}
               </p>
               <h1
                 className="font-serif-scribe mt-1 text-3xl font-medium tracking-tight sm:text-5xl"
@@ -338,28 +376,206 @@ export const DeskHomeView: React.FC<DeskHomeViewProps> = ({
         </header>
 
         {/* Minimalist Calm Pill Navigation Strip */}
-        <nav aria-label="Quick desk shortcuts" className="flex flex-wrap items-center gap-2">
-          {quickApps.map((app) => (
-            <button
-              key={app.id}
-              type="button"
-              onClick={() => onNavigate(app.id)}
-              className="inline-flex items-center gap-2 rounded-full border px-4 py-2 text-xs font-medium transition hover:-translate-y-0.5"
-              style={{
-                backgroundColor: cardBg,
-                borderColor: softBorder,
-                color: 'var(--text-primary)',
-                boxShadow: softShadow,
-              }}
-            >
-              <span style={{ color: isEink ? '#000000' : app.dotColor }}>{app.icon}</span>
-              <span>{app.label}</span>
-            </button>
-          ))}
+        <nav aria-label="Quick desk shortcuts" className="flex flex-wrap items-center justify-between gap-2">
+          <div className="flex flex-wrap items-center gap-2">
+            {visibleQuickApps.map((app) => (
+              <button
+                key={app.id}
+                type="button"
+                onClick={() => onNavigate(app.id)}
+                className="inline-flex items-center gap-2 rounded-full border px-4 py-2 text-xs font-medium transition hover:-translate-y-0.5"
+                style={{
+                  backgroundColor: cardBg,
+                  borderColor: softBorder,
+                  color: 'var(--text-primary)',
+                  boxShadow: softShadow,
+                }}
+              >
+                <span style={{ color: isEink ? '#000000' : app.dotColor }}>{app.icon}</span>
+                <span>{app.label}</span>
+              </button>
+            ))}
+
+            {!isReadingMode && (
+              <button
+                type="button"
+                onClick={onOpenWorkspaceLauncher}
+                className="inline-flex items-center gap-2 rounded-full border px-4 py-2 text-xs font-medium transition hover:-translate-y-0.5"
+                style={{
+                  backgroundColor: cardBg,
+                  borderColor: softBorder,
+                  color: 'var(--text-primary)',
+                  boxShadow: softShadow,
+                }}
+              >
+                <LayoutGrid className="h-4 w-4" style={{ color: isEink ? '#000000' : '#2B6CB0' }} />
+                <span>Workspace Suite</span>
+              </button>
+            )}
+          </div>
+
+          {/* Subtle Split-Screen Quick Combos on desktop/landscape tablet */}
+          {!isReadingMode && (
+            <div className="hidden items-center gap-1.5 lg:flex">
+              <button
+                type="button"
+                onClick={() => onOpenSplitPreset('mail', 'calendar')}
+                title="Open Mail + Calendar side-by-side"
+                className="inline-flex items-center gap-1.5 rounded-full border px-3 py-1.5 text-[11px] font-medium transition hover:bg-black/5"
+                style={{ borderColor: softBorder, color: 'var(--text-muted)' }}
+              >
+                <Columns2 className="h-3 w-3" />
+                <span>Mail + Cal</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => onOpenSplitPreset('papers', 'journal')}
+                title="Open Daily Papers + Today's Page side-by-side"
+                className="inline-flex items-center gap-1.5 rounded-full border px-3 py-1.5 text-[11px] font-medium transition hover:bg-black/5"
+                style={{ borderColor: softBorder, color: 'var(--text-muted)' }}
+              >
+                <Columns2 className="h-3 w-3" />
+                <span>Papers + Journal</span>
+              </button>
+            </div>
+          )}
         </nav>
 
+        {/* Minimalist Google Workspace Suite & Pinned Work Apps Strip (hidden in Reading Mode) */}
+        {!isReadingMode && (
+          <section
+            aria-label="Google Workspace Suite"
+            className="rounded-3xl border p-5"
+            style={{
+              backgroundColor: cardBg,
+              borderColor: softBorder,
+              boxShadow: softShadow,
+            }}
+          >
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div className="flex items-center gap-2">
+                <h2 className="font-serif-scribe text-lg font-medium">Google Workspace</h2>
+                <span className="hidden text-xs sm:inline" style={{ color: 'var(--text-muted)' }}>
+                  · Docs, Sheets, Slides, Meet &amp; Pinned Apps
+                </span>
+              </div>
+              <div className="flex flex-wrap items-center gap-1.5">
+                {WORKSPACE_QUICK_CREATE.slice(0, 3).map((item) => (
+                  <a
+                    key={item.id}
+                    href={item.url}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="rounded-full border px-2.5 py-1 text-[11px] font-medium transition hover:bg-black/5"
+                    style={{
+                      borderColor: softBorder,
+                      color: isEink ? '#000000' : isDark ? 'var(--text-primary)' : item.accent,
+                    }}
+                  >
+                    {item.label}
+                  </a>
+                ))}
+                <button
+                  type="button"
+                  onClick={onOpenWorkspaceLauncher}
+                  className="ml-1 text-xs font-medium hover:underline"
+                  style={{ color: 'var(--text-muted)' }}
+                >
+                  All Apps →
+                </button>
+              </div>
+            </div>
+
+            <div className="mt-3.5 flex flex-wrap items-center gap-2">
+              {coreWorkspaceApps.map((app) => (
+                <a
+                  key={app.id}
+                  href={app.url}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="inline-flex items-center gap-2 rounded-2xl border px-3 py-2 text-xs font-medium transition hover:-translate-y-0.5"
+                  style={{
+                    borderColor: softBorder,
+                    backgroundColor: isLight ? '#FAF9F6' : 'var(--bg-app)',
+                  }}
+                >
+                  <span
+                    className="flex h-6 w-6 items-center justify-center rounded-lg text-[10px] font-bold"
+                    style={{
+                      backgroundColor: isEink
+                        ? '#EDEDED'
+                        : isDark
+                          ? 'rgba(255,255,255,0.1)'
+                          : app.bgTint,
+                      color: isEink ? '#000000' : isDark ? '#F2EFE9' : app.accent,
+                    }}
+                  >
+                    {app.badge}
+                  </span>
+                  <span>{app.name.replace('Google ', '').replace(' Web', '')}</span>
+                  <ExternalLink className="h-3 w-3 opacity-40" />
+                </a>
+              ))}
+
+              {pinnedApps.map((pin) => (
+                <a
+                  key={pin.id}
+                  href={pin.url}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="inline-flex items-center gap-2 rounded-2xl border px-3 py-2 text-xs font-medium transition hover:-translate-y-0.5"
+                  style={{
+                    borderColor: softBorder,
+                    backgroundColor: isLight ? '#FAF9F6' : 'var(--bg-app)',
+                  }}
+                >
+                  <span
+                    className="flex h-6 w-6 items-center justify-center rounded-lg text-[10px] font-bold text-white"
+                    style={{ backgroundColor: isEink ? '#000000' : pin.color }}
+                  >
+                    {pin.name.slice(0, 1).toUpperCase()}
+                  </span>
+                  <span>{pin.name}</span>
+                  <ExternalLink className="h-3 w-3 opacity-40" />
+                </a>
+              ))}
+            </div>
+
+            {/* Live Recent Google Docs / Sheets / Slides when Drive is connected */}
+            {recentDocs.length > 0 && (
+              <div
+                className="mt-3.5 flex flex-wrap items-center gap-2 border-t pt-3"
+                style={{ borderColor: softBorder }}
+              >
+                <span className="text-[11px] font-medium" style={{ color: 'var(--text-muted)' }}>
+                  Recent:
+                </span>
+                {recentDocs.slice(0, 3).map((doc) => {
+                  const info = describeWorkspaceMime(doc.mimeType);
+                  return (
+                    <a
+                      key={doc.id}
+                      href={doc.webViewLink || `https://drive.google.com/file/d/${doc.id}/view`}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="inline-flex max-w-[240px] items-center gap-1.5 rounded-full border px-2.5 py-1 text-[11px] transition hover:bg-black/5"
+                      style={{ borderColor: softBorder }}
+                    >
+                      <FileText
+                        className="h-3 w-3 shrink-0"
+                        style={{ color: isEink ? '#000000' : info.color }}
+                      />
+                      <span className="truncate font-medium">{doc.name}</span>
+                    </a>
+                  );
+                })}
+              </div>
+            )}
+          </section>
+        )}
+
         {/* Bright Two-Column Focus Row: Today's Paper + Today's Diary */}
-        <div className="grid gap-6 lg:grid-cols-12">
+        <div className={`grid gap-6 ${isReadingMode ? '' : 'lg:grid-cols-12'}`}>
           {/* Bright Editorial Daily Papers Card */}
           <div
             role="button"
@@ -371,7 +587,9 @@ export const DeskHomeView: React.FC<DeskHomeViewProps> = ({
                 onNavigate('papers');
               }
             }}
-            className="group relative flex cursor-pointer flex-col justify-between overflow-hidden rounded-3xl border p-6 transition hover:-translate-y-0.5 lg:col-span-7 sm:p-7"
+            className={`group relative flex cursor-pointer flex-col justify-between overflow-hidden rounded-3xl border p-6 transition hover:-translate-y-0.5 sm:p-7 ${
+              isReadingMode ? '' : 'lg:col-span-7'
+            }`}
             style={{
               backgroundColor: cardBg,
               borderColor: softBorder,
@@ -460,104 +678,106 @@ export const DeskHomeView: React.FC<DeskHomeViewProps> = ({
             </div>
           </div>
 
-          {/* Minimalist Today's Diary Card */}
-          <div
-            className="flex flex-col justify-between rounded-3xl border p-6 lg:col-span-5 sm:p-7"
-            style={{
-              backgroundColor: cardBg,
-              borderColor: softBorder,
-              boxShadow: softShadow,
-            }}
-          >
-            <div>
-              <div className="flex items-center justify-between gap-2">
-                <h2 className="font-serif-scribe text-xl font-medium">Today&rsquo;s Diary</h2>
+          {/* Minimalist Today's Diary Card (hidden in Reading Mode for distraction-free focus) */}
+          {!isReadingMode && (
+            <div
+              className="flex flex-col justify-between rounded-3xl border p-6 lg:col-span-5 sm:p-7"
+              style={{
+                backgroundColor: cardBg,
+                borderColor: softBorder,
+                boxShadow: softShadow,
+              }}
+            >
+              <div>
+                <div className="flex items-center justify-between gap-2">
+                  <h2 className="font-serif-scribe text-xl font-medium">Today&rsquo;s Diary</h2>
+                  <button
+                    type="button"
+                    onClick={() => onNavigate('calendar')}
+                    className="text-xs font-medium hover:underline"
+                    style={{ color: 'var(--text-muted)' }}
+                  >
+                    Calendar →
+                  </button>
+                </div>
+
+                {!calendarSignedIn ? (
+                  <p
+                    className="mt-4 text-xs leading-relaxed"
+                    style={{ color: 'var(--text-secondary)' }}
+                  >
+                    Connect Google Calendar in the Calendar or Daily Papers tab to display your
+                    schedule here.
+                  </p>
+                ) : todayEvents.length === 0 ? (
+                  <p
+                    className="font-serif-scribe mt-6 text-sm italic"
+                    style={{ color: 'var(--text-muted)' }}
+                  >
+                    A clear, unhurried day — no engagements scheduled.
+                  </p>
+                ) : (
+                  <ul className="mt-4 divide-y" style={{ borderColor: softBorder }}>
+                    {todayEvents.slice(0, 4).map((ev, i) => {
+                      const dotColor = isEink
+                        ? '#000000'
+                        : ['#3A6F4F', '#A66B24', '#2F5F98', '#9E4B3B'][i % 4];
+                      return (
+                        <li
+                          key={ev.id}
+                          className="flex items-start gap-3 py-2.5 first:pt-0 last:pb-0"
+                          style={{ borderColor: softBorder }}
+                        >
+                          <span
+                            className="mt-1.5 h-2 w-2 shrink-0 rounded-full"
+                            style={{ backgroundColor: dotColor }}
+                          />
+                          <div className="min-w-0 flex-1">
+                            <div className="truncate text-sm font-medium">{ev.summary}</div>
+                            <div
+                              className="mt-0.5 flex items-center gap-1.5 text-[11px]"
+                              style={{ color: 'var(--text-muted)' }}
+                            >
+                              <Clock className="h-3 w-3" />
+                              <span>{formatEventTime(ev)}</span>
+                              {ev.location && (
+                                <>
+                                  <span>·</span>
+                                  <span className="truncate">{ev.location}</span>
+                                </>
+                              )}
+                            </div>
+                          </div>
+                        </li>
+                      );
+                    })}
+                  </ul>
+                )}
+              </div>
+
+              <div
+                className="mt-6 flex items-center justify-between border-t pt-4 text-xs"
+                style={{ borderColor: softBorder }}
+              >
+                <button
+                  type="button"
+                  onClick={() => onNavigate('mail')}
+                  className="font-medium hover:underline"
+                  style={{ color: 'var(--text-secondary)' }}
+                >
+                  Open Mail
+                </button>
                 <button
                   type="button"
                   onClick={() => onNavigate('calendar')}
-                  className="text-xs font-medium hover:underline"
-                  style={{ color: 'var(--text-muted)' }}
+                  className="font-medium hover:underline"
+                  style={{ color: isEink ? '#000000' : isDark ? '#8BD0A5' : '#3A6F4F' }}
                 >
-                  Calendar →
+                  + New Event
                 </button>
               </div>
-
-              {!calendarSignedIn ? (
-                <p
-                  className="mt-4 text-xs leading-relaxed"
-                  style={{ color: 'var(--text-secondary)' }}
-                >
-                  Connect Google Calendar in the Calendar or Daily Papers tab to display your
-                  schedule here.
-                </p>
-              ) : todayEvents.length === 0 ? (
-                <p
-                  className="font-serif-scribe mt-6 text-sm italic"
-                  style={{ color: 'var(--text-muted)' }}
-                >
-                  A clear, unhurried day — no engagements scheduled.
-                </p>
-              ) : (
-                <ul className="mt-4 divide-y" style={{ borderColor: softBorder }}>
-                  {todayEvents.slice(0, 4).map((ev, i) => {
-                    const dotColor = isEink
-                      ? '#000000'
-                      : ['#3A6F4F', '#A66B24', '#2F5F98', '#9E4B3B'][i % 4];
-                    return (
-                      <li
-                        key={ev.id}
-                        className="flex items-start gap-3 py-2.5 first:pt-0 last:pb-0"
-                        style={{ borderColor: softBorder }}
-                      >
-                        <span
-                          className="mt-1.5 h-2 w-2 shrink-0 rounded-full"
-                          style={{ backgroundColor: dotColor }}
-                        />
-                        <div className="min-w-0 flex-1">
-                          <div className="truncate text-sm font-medium">{ev.summary}</div>
-                          <div
-                            className="mt-0.5 flex items-center gap-1.5 text-[11px]"
-                            style={{ color: 'var(--text-muted)' }}
-                          >
-                            <Clock className="h-3 w-3" />
-                            <span>{formatEventTime(ev)}</span>
-                            {ev.location && (
-                              <>
-                                <span>·</span>
-                                <span className="truncate">{ev.location}</span>
-                              </>
-                            )}
-                          </div>
-                        </div>
-                      </li>
-                    );
-                  })}
-                </ul>
-              )}
             </div>
-
-            <div
-              className="mt-6 flex items-center justify-between border-t pt-4 text-xs"
-              style={{ borderColor: softBorder }}
-            >
-              <button
-                type="button"
-                onClick={() => onNavigate('mail')}
-                className="font-medium hover:underline"
-                style={{ color: 'var(--text-secondary)' }}
-              >
-                Open Mail
-              </button>
-              <button
-                type="button"
-                onClick={() => onNavigate('calendar')}
-                className="font-medium hover:underline"
-                style={{ color: isEink ? '#000000' : isDark ? '#8BD0A5' : '#3A6F4F' }}
-              >
-                + New Event
-              </button>
-            </div>
-          </div>
+          )}
         </div>
 
         {/* Minimalist Continue Reading Row */}

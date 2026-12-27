@@ -2,7 +2,7 @@ import React, { useEffect, useRef, useState } from 'react';
 import { InkStroke, StickyNote, ThemeMode, WritingTool } from '../types';
 import { drawPaperTemplate } from '../services/pdfUtils';
 import { InkLayer } from './InkLayer';
-import { Check, Eraser, PenTool, Trash2, X } from 'lucide-react';
+import { Check, Eraser, Maximize2, Minimize2, PenLine, PenTool, Trash2, X } from 'lucide-react';
 
 interface QuickNoteModalProps {
   open: boolean;
@@ -28,6 +28,12 @@ export const QuickNoteModal: React.FC<QuickNoteModalProps> = ({
   const [notes, setNotes] = useState<StickyNote[]>([]);
   const [label, setLabel] = useState('');
   const [tool, setTool] = useState<WritingTool>('pen');
+  const [minimized, setMinimized] = useState(false);
+
+  // If user re-opens via Quick Note button while minimized, expand smoothly
+  useEffect(() => {
+    if (open) setMinimized(false);
+  }, [open]);
 
   const handleStrokesChange = (next: InkStroke[], recordUndo = true) => {
     if (recordUndo) {
@@ -54,7 +60,7 @@ export const QuickNoteModal: React.FC<QuickNoteModalProps> = ({
   };
 
   useEffect(() => {
-    if (!open) return;
+    if (!open || minimized) return;
     const measure = () => {
       const el = wrapRef.current;
       if (!el) return;
@@ -63,10 +69,10 @@ export const QuickNoteModal: React.FC<QuickNoteModalProps> = ({
     measure();
     window.addEventListener('resize', measure);
     return () => window.removeEventListener('resize', measure);
-  }, [open]);
+  }, [open, minimized]);
 
   useEffect(() => {
-    if (!open) return;
+    if (!open || minimized) return;
     const canvas = bgRef.current;
     if (!canvas) return;
     const dpr = Math.min(window.devicePixelRatio || 1, 2);
@@ -78,7 +84,7 @@ export const QuickNoteModal: React.FC<QuickNoteModalProps> = ({
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
     drawPaperTemplate(ctx, dims.width, dims.height, 'lined', theme === 'eink' ? 'paper' : theme);
     ctx.restore();
-  }, [dims.height, dims.width, open, theme]);
+  }, [dims.height, dims.width, minimized, open, theme]);
 
   if (!open) return null;
 
@@ -89,18 +95,55 @@ export const QuickNoteModal: React.FC<QuickNoteModalProps> = ({
     setRedoStack([]);
     setNotes([]);
     setLabel('');
+    setMinimized(false);
     onClose();
   };
 
+  // Persistent floating pill when minimized so you can switch Mail / Calendar / Library while keeping notes live
+  if (minimized) {
+    return (
+      <div className="fixed right-4 bottom-16 z-40 sm:right-5 sm:bottom-5">
+        <div
+          className="flex items-center gap-2 rounded-full border py-2 pr-2 pl-3.5 shadow-2xl"
+          style={{
+            backgroundColor: 'var(--bg-elevated)',
+            borderColor: 'var(--accent-warm)',
+            color: 'var(--text-primary)',
+          }}
+        >
+          <button
+            type="button"
+            onClick={() => setMinimized(false)}
+            className="inline-flex items-center gap-2 text-xs font-medium hover:underline"
+          >
+            <PenLine className="h-3.5 w-3.5" style={{ color: 'var(--accent-warm)' }} />
+            <span className="max-w-[140px] truncate">
+              {label.trim() || `Floating Pad${strokes.length > 0 ? ` (${strokes.length})` : ''}`}
+            </span>
+            <Maximize2 className="h-3 w-3 opacity-60" />
+          </button>
+          <button
+            type="button"
+            onClick={onClose}
+            aria-label="Close floating pad"
+            className="rounded-full p-1 hover:bg-black/10"
+          >
+            <X className="h-3.5 w-3.5" />
+          </button>
+        </div>
+      </div>
+    );
+  }
+
   return (
     <div
-      className="fixed inset-0 z-50 flex items-center justify-center bg-black/45 p-4 backdrop-blur-[2px]"
-      onClick={onClose}
+      className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-4 backdrop-blur-[2px]"
+      onClick={() => setMinimized(true)}
     >
       <div
         role="dialog"
         aria-modal="true"
-        aria-label="Quick Note scratchpad"
+        aria-label="Floating Quick Note scratchpad"
         onClick={(e) => e.stopPropagation()}
         className="w-full max-w-2xl rounded-2xl border p-5 shadow-2xl"
         style={{
@@ -110,9 +153,9 @@ export const QuickNoteModal: React.FC<QuickNoteModalProps> = ({
       >
         <div className="flex flex-wrap items-center justify-between gap-2">
           <div>
-            <h2 className="font-serif-scribe text-xl font-semibold">Quick Note</h2>
+            <h2 className="font-serif-scribe text-xl font-semibold">Floating Scratchpad</h2>
             <p className="text-[11px]" style={{ color: 'var(--text-muted)' }}>
-              Jot with your USI stylus or touch — 2-finger tap to undo, hold at end of stroke for a straight line
+              Minimize to keep this pad floating as you switch apps · 2-finger tap to undo
             </p>
           </div>
           <div className="flex items-center gap-1.5">
@@ -150,6 +193,16 @@ export const QuickNoteModal: React.FC<QuickNoteModalProps> = ({
               aria-label="Clear scratchpad"
             >
               <Trash2 className="h-4 w-4" />
+            </button>
+            <button
+              type="button"
+              onClick={() => setMinimized(true)}
+              title="Minimize to floating bubble"
+              aria-label="Minimize scratchpad"
+              className="rounded-lg border p-2 hover:bg-black/5"
+              style={{ borderColor: 'var(--border-hairline)' }}
+            >
+              <Minimize2 className="h-4 w-4" />
             </button>
             <button
               type="button"
@@ -198,28 +251,40 @@ export const QuickNoteModal: React.FC<QuickNoteModalProps> = ({
           />
         </div>
 
-        <div className="mt-4 flex justify-end gap-2">
+        <div className="mt-4 flex flex-wrap items-center justify-between gap-2">
           <button
             type="button"
-            onClick={onClose}
-            className="rounded-xl border px-4 py-2 text-xs font-medium"
-            style={{ borderColor: 'var(--border-hairline)' }}
+            onClick={() => setMinimized(true)}
+            className="inline-flex items-center gap-1.5 rounded-xl border px-3 py-2 text-xs font-medium hover:bg-black/5"
+            style={{ borderColor: 'var(--border-hairline)', color: 'var(--text-secondary)' }}
           >
-            Cancel
+            <Minimize2 className="h-3.5 w-3.5" />
+            <span>Keep Floating</span>
           </button>
-          <button
-            type="button"
-            disabled={strokes.length === 0 && !label.trim()}
-            onClick={handleSave}
-            className="inline-flex items-center gap-1.5 rounded-xl px-4 py-2 text-xs font-medium disabled:opacity-45"
-            style={{
-              backgroundColor: 'var(--accent)',
-              color: 'var(--accent-contrast)',
-            }}
-          >
-            <Check className="h-3.5 w-3.5" />
-            <span>Save to Quick Scratchpad</span>
-          </button>
+
+          <div className="flex items-center gap-2">
+            <button
+              type="button"
+              onClick={onClose}
+              className="rounded-xl border px-4 py-2 text-xs font-medium"
+              style={{ borderColor: 'var(--border-hairline)' }}
+            >
+              Close
+            </button>
+            <button
+              type="button"
+              disabled={strokes.length === 0 && !label.trim()}
+              onClick={handleSave}
+              className="inline-flex items-center gap-1.5 rounded-xl px-4 py-2 text-xs font-medium disabled:opacity-45"
+              style={{
+                backgroundColor: 'var(--accent)',
+                color: 'var(--accent-contrast)',
+              }}
+            >
+              <Check className="h-3.5 w-3.5" />
+              <span>Save to Quick Scratchpad</span>
+            </button>
+          </div>
         </div>
       </div>
     </div>

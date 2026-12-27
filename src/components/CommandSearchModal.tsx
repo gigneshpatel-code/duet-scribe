@@ -1,11 +1,25 @@
 import React, { useEffect, useMemo, useState } from 'react';
-import { ActiveTab, DailyPapersFeed, Notebook, PdfBook, ThemeMode } from '../types';
+import {
+  ActiveTab,
+  DailyPapersFeed,
+  Notebook,
+  PdfBook,
+  PinnedWebApp,
+  ThemeMode,
+  WorkMode,
+} from '../types';
+import { GOOGLE_WORKSPACE_APPS, WORKSPACE_QUICK_CREATE } from '../services/workspaceCatalog';
 import {
   BookOpen,
+  Briefcase,
   Calendar,
   Cloud,
+  Columns2,
   Contrast,
+  ExternalLink,
   Feather,
+  Globe,
+  LayoutGrid,
   Mail,
   Maximize2,
   Newspaper,
@@ -21,11 +35,15 @@ interface CommandSearchModalProps {
   books: PdfBook[];
   notebooks: Notebook[];
   dailyFeed: DailyPapersFeed | null;
+  pinnedApps: PinnedWebApp[];
   onClose: () => void;
   onOpenBook: (book: PdfBook, targetPage?: number) => void;
   onOpenNotebook: (id: string, pageIndex?: number) => void;
   onOpenTodaysPage: () => void;
   onOpenDailyPaper: (editionId?: string) => void;
+  onOpenWorkspaceLauncher: () => void;
+  onSelectWorkMode: (mode: WorkMode) => void;
+  onToggleSplitScreen: () => void;
   onNavigate: (tab: ActiveTab) => void;
   onSelectTheme: (theme: ThemeMode) => void;
   onToggleFullscreen: () => void;
@@ -45,11 +63,15 @@ export const CommandSearchModal: React.FC<CommandSearchModalProps> = ({
   books,
   notebooks,
   dailyFeed,
+  pinnedApps,
   onClose,
   onOpenBook,
   onOpenNotebook,
   onOpenTodaysPage,
   onOpenDailyPaper,
+  onOpenWorkspaceLauncher,
+  onSelectWorkMode,
+  onToggleSplitScreen,
   onNavigate,
   onSelectTheme,
   onToggleFullscreen,
@@ -119,7 +141,7 @@ export const CommandSearchModal: React.FC<CommandSearchModalProps> = ({
         nb.pages.forEach((pg, idx) => {
           if (
             pg.clipping &&
-            (`${pg.clipping.title} ${pg.clipping.body} ${pg.clipping.source}`.toLowerCase().includes(q))
+            `${pg.clipping.title} ${pg.clipping.body} ${pg.clipping.source}`.toLowerCase().includes(q)
           ) {
             results.push({
               id: `clip_${nb.id}_${pg.id}`,
@@ -155,7 +177,47 @@ export const CommandSearchModal: React.FC<CommandSearchModalProps> = ({
       }
     }
 
-    // 3. Daily Papers stories
+    // 3. Google Workspace Suite + Instant Create + Pinned Work Apps
+    if (q) {
+      for (const item of WORKSPACE_QUICK_CREATE) {
+        if (`${item.label} google workspace create`.toLowerCase().includes(q)) {
+          results.push({
+            id: `ws_new_${item.id}`,
+            category: 'Workspace',
+            title: item.label,
+            subtitle: `Create instantly at ${item.url.replace('https://', '')}`,
+            icon: <ExternalLink className="h-4 w-4" />,
+            run: () => window.open(item.url, '_blank', 'noopener,noreferrer'),
+          });
+        }
+      }
+      for (const app of GOOGLE_WORKSPACE_APPS) {
+        if (`${app.name} ${app.shortDesc} workspace`.toLowerCase().includes(q)) {
+          results.push({
+            id: `ws_${app.id}`,
+            category: 'Workspace',
+            title: app.name,
+            subtitle: app.shortDesc,
+            icon: <LayoutGrid className="h-4 w-4" />,
+            run: () => window.open(app.url, '_blank', 'noopener,noreferrer'),
+          });
+        }
+      }
+      for (const pin of pinnedApps) {
+        if (`${pin.name} ${pin.url}`.toLowerCase().includes(q)) {
+          results.push({
+            id: `pin_${pin.id}`,
+            category: 'Pinned App',
+            title: pin.name,
+            subtitle: pin.url.replace(/^https?:\/\//, ''),
+            icon: <Globe className="h-4 w-4" />,
+            run: () => window.open(pin.url, '_blank', 'noopener,noreferrer'),
+          });
+        }
+      }
+    }
+
+    // 4. Daily Papers stories
     for (const ed of (dailyFeed?.editions || []).slice(0, 4)) {
       for (const sec of ed.sections) {
         for (const art of sec.articles) {
@@ -178,7 +240,7 @@ export const CommandSearchModal: React.FC<CommandSearchModalProps> = ({
       }
     }
 
-    // 4. Quick OS Actions
+    // 5. Quick OS Actions
     const actions: SearchHit[] = [
       {
         id: 'act_today_page',
@@ -187,6 +249,38 @@ export const CommandSearchModal: React.FC<CommandSearchModalProps> = ({
         subtitle: 'Top 3 priorities, freehand notes & evening reflection',
         icon: <Feather className="h-4 w-4" />,
         run: onOpenTodaysPage,
+      },
+      {
+        id: 'act_workspace',
+        category: 'Workspace',
+        title: 'Open Google Workspace Suite & Recent Docs',
+        subtitle: 'Docs, Sheets, Slides, Meet, Keep & pinned work apps',
+        icon: <LayoutGrid className="h-4 w-4" />,
+        run: onOpenWorkspaceLauncher,
+      },
+      {
+        id: 'act_split',
+        category: 'OS Layout',
+        title: 'Toggle Split-Screen Multitasking',
+        subtitle: 'Run Calendar, Mail, Journal, or Workspace side-by-side',
+        icon: <Columns2 className="h-4 w-4" />,
+        run: onToggleSplitScreen,
+      },
+      {
+        id: 'act_mode_work',
+        category: 'Focus Mode',
+        title: 'Switch to Work Mode',
+        subtitle: 'Highlight Mail, Calendar, Google Workspace & pinned apps',
+        icon: <Briefcase className="h-4 w-4" />,
+        run: () => onSelectWorkMode('work'),
+      },
+      {
+        id: 'act_mode_reading',
+        category: 'Focus Mode',
+        title: 'Switch to Reading Sanctuary Mode',
+        subtitle: 'Hide Mail & Calendar for pure distraction-free Kindle reading',
+        icon: <BookOpen className="h-4 w-4" />,
+        run: () => onSelectWorkMode('reading'),
       },
       {
         id: 'act_papers',
@@ -244,7 +338,7 @@ export const CommandSearchModal: React.FC<CommandSearchModalProps> = ({
       }
     }
 
-    return results.slice(0, 14);
+    return results.slice(0, 16);
   }, [
     books,
     dailyFeed,
@@ -254,8 +348,12 @@ export const CommandSearchModal: React.FC<CommandSearchModalProps> = ({
     onOpenDailyPaper,
     onOpenNotebook,
     onOpenTodaysPage,
+    onOpenWorkspaceLauncher,
     onSelectTheme,
+    onSelectWorkMode,
     onToggleFullscreen,
+    onToggleSplitScreen,
+    pinnedApps,
     query,
   ]);
 

@@ -130,6 +130,25 @@ export interface DriveFolderItem {
   modifiedTime?: string;
 }
 
+export type WorkMode = 'all' | 'work' | 'reading' | 'briefing';
+
+export type AmbientSoundMode = 'off' | 'rain' | 'brown';
+
+export interface PinnedWebApp {
+  id: string;
+  name: string;
+  url: string;
+  color: string;
+}
+
+export interface WorkspaceFileItem {
+  id: string;
+  name: string;
+  mimeType: string;
+  modifiedTime?: string;
+  webViewLink?: string;
+}
+
 export interface AppPreferences {
   theme: ThemeMode;
   stylusOnly: boolean;
@@ -137,6 +156,8 @@ export interface AppPreferences {
   googleClientId?: string;
   sendToFolderId?: string;
   sendToFolderName?: string;
+  workMode?: WorkMode;
+  pinnedApps?: PinnedWebApp[];
 }
 
 export interface ConfirmDialogState {
@@ -262,6 +283,7 @@ export interface WorkspaceBackupPayload {
   exportedAt: string;
   notebooks: Notebook[];
   paperNotes: DailyPaperUserNotes[];
+  pinnedApps?: PinnedWebApp[];
   bookMeta: Array<{
     title: string;
     driveFileId?: string;

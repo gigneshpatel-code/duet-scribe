@@ -1,4 +1,9 @@
-import { DriveFileItem, DriveFolderItem, WorkspaceBackupPayload } from '../types';
+import {
+  DriveFileItem,
+  DriveFolderItem,
+  WorkspaceBackupPayload,
+  WorkspaceFileItem,
+} from '../types';
 import { clearAccessToken, fetchWorkspaceApi, getAccessToken, resolveClientId } from './googleAuth';
 
 let pickerLoaded = false;
@@ -33,6 +38,32 @@ async function ensurePickerLoaded(): Promise<void> {
       resolve();
     });
   });
+}
+
+export async function listRecentWorkspaceFiles(
+  options: { interactive?: boolean; pageSize?: number } = { interactive: false, pageSize: 10 }
+): Promise<WorkspaceFileItem[]> {
+  const q = [
+    "(",
+    "mimeType = 'application/vnd.google-apps.document'",
+    "or mimeType = 'application/vnd.google-apps.spreadsheet'",
+    "or mimeType = 'application/vnd.google-apps.presentation'",
+    ") and trashed = false",
+  ].join(' ');
+
+  const params = new URLSearchParams({
+    q,
+    fields: 'files(id,name,mimeType,modifiedTime,webViewLink)',
+    orderBy: 'modifiedTime desc',
+    pageSize: String(options.pageSize || 10),
+  });
+
+  const data = await fetchWorkspaceApi<{ files?: WorkspaceFileItem[] }>(
+    `https://www.googleapis.com/drive/v3/files?${params.toString()}`,
+    {},
+    { interactive: options.interactive }
+  );
+  return data.files || [];
 }
 
 export async function listDriveFolders(
