@@ -367,7 +367,7 @@ export const LibraryView: React.FC<LibraryViewProps> = ({
 
       {/* Bookshelf Content */}
       <div className="flex-1 overflow-y-auto px-5 py-6 sm:px-8">
-        {/* Prime Minister's Daily Papers Red-Box Card pinned to the shelf */}
+        {/* Daily Papers Card pinned to the shelf */}
         <div
           role="button"
           tabIndex={0}
@@ -405,7 +405,7 @@ export const LibraryView: React.FC<LibraryViewProps> = ({
             <p className="mt-1 line-clamp-2 text-xs leading-relaxed text-[#F2E9DB]/85 sm:text-sm">
               {latestEdition?.leadHeadline
                 ? `Lead Dispatch: ${latestEdition.leadHeadline}`
-                : 'Your daily Red-Box briefing: Google Calendar diary, global headlines, financial markets, and stylus notes.'}
+                : 'Your daily briefing: Google Calendar diary, global headlines, financial markets, and stylus notes.'}
             </p>
           </div>
 

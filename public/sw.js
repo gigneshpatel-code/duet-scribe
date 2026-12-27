@@ -1,4 +1,4 @@
-const CACHE_NAME = 'duet-scribe-v3';
+const CACHE_NAME = 'duet-scribe-v4';
 
 self.addEventListener('install', (event) => {
   self.skipWaiting();
@@ -7,7 +7,14 @@ self.addEventListener('install', (event) => {
       .open(CACHE_NAME)
       .then((cache) =>
         cache
-          .addAll(['./', './manifest.webmanifest', './icon.svg', './desk-hero.jpg'])
+          .addAll([
+            './',
+            './manifest.webmanifest',
+            './icon.svg',
+            './desk-vibrant.jpg',
+            './desk-coast.jpg',
+            './desk-hero.jpg',
+          ])
           .catch(() => {})
       )
   );

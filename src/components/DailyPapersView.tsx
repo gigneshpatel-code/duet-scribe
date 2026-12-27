@@ -440,13 +440,13 @@ export const DailyPapersView: React.FC<DailyPapersViewProps> = ({
               boxShadow: 'var(--shadow-book)',
             }}
           >
-            {/* Prime Minister's Red-Box Top Banner */}
+            {/* Editorial Top Banner */}
             <div
               className="flex flex-wrap items-center justify-between gap-2 rounded-lg px-4 py-2 text-[11px] font-semibold tracking-[0.18em] uppercase text-[#FAF6EE]"
               style={{ backgroundColor: theme === 'eink' ? '#000000' : '#6E1E24' }}
             >
               <span className="flex items-center gap-2">
-                <span>RED BOX BRIEFING</span>
+                <span>DAILY BRIEFING</span>
                 <span className="opacity-50">•</span>
                 <span>PERSONAL DISPATCH</span>
               </span>
@@ -460,7 +460,7 @@ export const DailyPapersView: React.FC<DailyPapersViewProps> = ({
             <div className="mt-6 text-center">
               <div className="mx-auto mb-2 flex items-center justify-center gap-3 text-[11px] tracking-[0.22em] uppercase" style={{ color: 'var(--text-muted)' }}>
                 <span className="h-px w-10" style={{ backgroundColor: 'var(--border-hairline)' }} />
-                <span>PRIME MINISTERIAL STYLE EDITION</span>
+                <span>PERSONAL DAILY EDITION</span>
                 <span className="h-px w-10" style={{ backgroundColor: 'var(--border-hairline)' }} />
               </div>
 
@@ -469,7 +469,7 @@ export const DailyPapersView: React.FC<DailyPapersViewProps> = ({
               </h1>
 
               <p className="font-serif-scribe mt-1.5 text-sm italic" style={{ color: 'var(--text-secondary)' }}>
-                Executive Diary, Global Intelligence, Financial Markets &amp; World Dispatch
+                Daily Diary, Global Headlines, Financial Markets &amp; World Dispatch
               </p>
 
               {/* Double broadsheet rule */}

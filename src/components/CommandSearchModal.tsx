@@ -314,7 +314,7 @@ export const CommandSearchModal: React.FC<CommandSearchModalProps> = ({
         id: 'act_papers',
         category: 'Navigate',
         title: 'Open The Daily Papers',
-        subtitle: 'Morning & Evening Red-Box Briefing',
+        subtitle: 'Morning & Evening Global News, Markets & Diary',
         icon: <Newspaper className="h-4 w-4" />,
         run: () => onNavigate('papers'),
       },

@@ -942,7 +942,7 @@ export async function exportDailyPaperToPdf(
 
   // Masthead
   page.drawRectangle({ x: marginX, y: cursorY - 12, width: pageW - marginX * 2, height: 22, color: rgb(0.42, 0.12, 0.14) });
-  page.drawText(`MINISTERIAL DAILY BRIEFING  •  ${edition.editionLabel.toUpperCase()}`, {
+  page.drawText(`PERSONAL DAILY BRIEFING  •  ${edition.editionLabel.toUpperCase()}`, {
     x: marginX + 12,
     y: cursorY - 5,
     size: 8.5,
@@ -1038,7 +1038,7 @@ export async function exportDailyPaperToPdf(
     }
   }
 
-  // Section V: Minister's Margin & Notes Page
+  // Section V: Daily Notes & Margin Page
   const notesPage = pdfDoc.addPage([pageW, pageH]);
   const canvas = document.createElement('canvas');
   canvas.width = pageW * 2;
@@ -1053,7 +1053,7 @@ export async function exportDailyPaperToPdf(
   const pngImg = await pdfDoc.embedPng(pngBytes);
   notesPage.drawImage(pngImg, { x: 0, y: 0, width: pageW, height: pageH });
 
-  notesPage.drawText(`V. MINISTER'S NOTES — ${edition.displayDate.toUpperCase()}`, {
+  notesPage.drawText(`V. DAILY NOTES — ${edition.displayDate.toUpperCase()}`, {
     x: marginX,
     y: pageH - 42,
     size: 11,
